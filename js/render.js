@@ -40,6 +40,7 @@ const TOP = 100;                     // Platz über der Kachel (Einheiten)
 const PAD = 14;
 const FLOOR_TOP = 6;                 // Boden und Straßen ragen kaum nach oben
 const MARGIN = 160;                  // Rand der ruhenden Ebene zum Verschieben, CSS-Pixel
+const OVERSHOOT = 4;                 // so viele Felder über den Kartenrand, damit auch Ecken neben das Infofeld passen
 const TAU = Math.PI * 2;
 const LIVELY_TILE = 40;              // darunter kein Rauch, Feuer und Boot
 const BUNDLE_TILE = 60;              // darunter auch verschiedene Zeichen zusammenfassen
@@ -141,8 +142,8 @@ export function createRenderer(canvas) {
 
   function clampCamera() {
     cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile));
-    cam.x = Math.min(mapSize, Math.max(0, cam.x));
-    cam.y = Math.min(mapSize, Math.max(0, cam.y));
+    cam.x = Math.min(mapSize + OVERSHOOT, Math.max(-OVERSHOOT, cam.x));
+    cam.y = Math.min(mapSize + OVERSHOOT, Math.max(-OVERSHOOT, cam.y));
   }
 
   function resize() {

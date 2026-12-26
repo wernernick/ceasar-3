@@ -43,7 +43,7 @@
       <div class="stat" title="Denare"><span data-icon="money"></span><output id="money">0</output></div>
       <div class="stat" title="Einwohner"><span data-icon="people"></span><output id="population">0</output></div>
       <div class="stat" title="Monat"><span data-icon="calendar"></span><output id="month">0</output></div>
-      <button type="button" id="goals-button" class="btn"><span data-icon="goals"></span> Ziele <span id="goals-count"></span></button>
+      <button type="button" id="goals-button" class="btn"><span data-icon="goals"></span> <span id="goals-label">Ziele</span> <span id="goals-count"></span></button>
     </header>
 
     <main class="map-wrap">
@@ -127,7 +127,7 @@
       <button type="button" id="settings-button" class="btn"><span data-icon="settings"></span> Einstellungen</button>
       <button type="button" id="trade-button" class="btn"><span data-icon="trade"></span> Handel</button>
     </div>
-    <button type="button" id="restart-button" class="btn btn-danger"><span data-icon="restart"></span> Mission neu starten</button>
+    <button type="button" id="restart-button" class="btn btn-danger"><span data-icon="restart"></span> <span id="restart-label">Mission neu starten</span></button>
     <button type="button" id="missions-button" class="btn"><span data-icon="missions"></span> Missionen</button>
     <form method="dialog"><button class="btn btn-primary btn-wide" autofocus>Weiterbauen</button></form>
   </dialog>
@@ -143,6 +143,7 @@
   <dialog id="start-modal" class="modal" aria-labelledby="start-title">
     <h2 id="start-title"></h2>
     <p id="start-text"></p>
+    <ul id="start-goals" class="goals"></ul>
     <div id="start-form"></div>
     <div class="btn-row modal-foot">
       <button type="button" id="start-cancel" class="btn">Zurück</button>

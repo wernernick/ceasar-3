@@ -1,9 +1,12 @@
 // Colonia Aurelia – App-Start, Zeitablauf, Speichern und Missionswechsel.
 
-import { loadState, saveState, startLevel, recordVictory, STORAGE_KEY } from './state.js';
+import {
+  loadState, saveState, startLevel, switchCity, recordVictory, STORAGE_KEY,
+} from './state.js';
 import { advance, analyze } from './engine.js';
 import { levelById, goalStatus, isWon } from './levels.js';
 import { createRenderer } from './render.js';
+import { createSound } from './sound.js';
 import { createUI } from './ui.js';
 
 const STATUS_TEXT = {
@@ -13,8 +16,10 @@ const STATUS_TEXT = {
 };
 
 const { state, status } = loadState();
-// Eine Stadt ohne bekannte Mission (alter oder fremder Stand) wird nicht geöffnet.
+// Städte ohne bekannte Mission (alter oder fremder Stand) werden nicht geöffnet.
+if (state.parked && !levelById(state.parked.levelId)) state.parked = null;
 if (state.city && !levelById(state.city.levelId)) state.city = null;
+if (!state.city) switchCity(state);
 
 const canvas = document.getElementById('map');
 const view = createRenderer(canvas);
@@ -27,6 +32,7 @@ let last = null;
 const game = {
   state,
   view,
+  sound: createSound(state.prefs.sound),
   info: null,                // analyze(city), nur nach Umbau oder Monat neu
   get level() { return state.city ? levelById(state.city.levelId) : null; },
   get goals() {
@@ -49,13 +55,22 @@ const game = {
     ui.refresh();
     if (won) ui.showVictory();
   },
-  openMission(level) {
-    startLevel(state, level);
-    view.setCity(state.city);
-    ui.reset();
-    game.changed();
+  openMission(level, settings) {
+    startLevel(state, level, settings);
+    openCity();
+  },
+  /** Wechselt zwischen Mission und freiem Spiel. */
+  switchCity() {
+    if (switchCity(state)) openCity();
   },
 };
+
+function openCity() {
+  game.info = analyze(state.city);
+  view.setCity(state.city);
+  ui.reset();
+  game.changed();
+}
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -64,7 +79,11 @@ function frame(now) {
   // Offene Dialoge halten die Stadt an.
   if (state.city && !ui.blocked()) {
     const before = state.city.monthProgress;
-    if (advance(state, dt).length > 0) game.changed();
+    const reports = advance(state, dt);
+    if (reports.length > 0) {
+      game.changed();
+      ui.report(reports);
+    }
     if (state.city.monthProgress !== before) ui.progress();
   }
   // Figuren laufen in Spielzeit; bei Pause und offenen Dialogen stehen sie.
@@ -86,6 +105,7 @@ if (STATUS_TEXT[status]) ui.toast(STATUS_TEXT[status], 6000);
 
 new ResizeObserver(() => {
   view.resize();
+  ui.resized();
   dirty = true;
 }).observe(canvas);
 requestAnimationFrame(frame);

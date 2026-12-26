@@ -193,6 +193,12 @@ noch nicht angeschlossen):
 - Drehen des Geräts mitten im Bauen, Gesten und alte Spielstände prüfen. Danach
   Ausgabe A: `?v=4`, neue Module in die Import-Map.
 
+Fertig. Für den Rundgang (Paket 6):
+- Jedes Fenster in `modals` (ui.js) hält die Stadt an; ein Vollbild gehört dort hinein.
+- `game.switchCity()` und `game.openMission(level, settings)` wechseln die Stadt, `ui.reset()`
+  räumt danach auf.
+- Regler im laufenden Spiel werden auch zur Vorgabe für die nächste Stadt (`prefs.city`).
+
 ### Paket 6 – 3D-Rundgang (neu `tour.js` von Thread 4, Anschluss von Thread 5)
 - Geführte Kamerafahrt in Augenhöhe entlang der Straßen, vorbei an den wichtigsten
   Gebäuden; Ziehen schaut sich um, dazu Pause und Schließen.

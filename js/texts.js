@@ -124,7 +124,7 @@ export function describeBuilding(city, info, building) {
 /** Warnt, bevor Schulden eine Mission festfahren. */
 export function moneyWarning(city, info) {
   const loss = info.upkeep - info.taxes + info.trade.cost - info.trade.income;
-  if (city.money < 0) return 'Die Kasse ist leer! Reiße Teures ab oder starte die Mission neu.';
+  if (city.money < 0) return 'Die Kasse ist leer! Reiße Teures ab oder fange neu an.';
   if (loss > 0 && city.money < loss * 12) {
     return `Das Geld wird knapp: ${plural(loss, 'Denar', 'Denare')} Verlust je Monat.`;
   }

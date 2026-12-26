@@ -4,20 +4,30 @@
 // und verschieben. „Ansehen“ und „Abriss“ treffen auch Dächer (view.pick),
 // gebaut wird auf dem Bodenfeld (view.cellAt). Ab 44 px je Feld bauen Straße und Wohnplatz sofort; sonst
 // zeigt ein Tipp erst eine Vorschau mit „Bauen“ / „Abbrechen“.
+//
+// Jedes Fenster gehört in `modals`: Solange eines offen ist, steht die Stadt still.
 
-import { BUILDINGS } from './config.js';
+import { BUILDINGS, FREE_LEVEL_ID, TRADE } from './config.js';
 import {
   buildProblem, placeBuilding, demolish, buildingAt, terrainAt, refundValue,
+  undo, undoInfo, cityOf, isFree,
 } from './state.js';
 import { coverageRect } from './engine.js';
-import { LEVELS, isUnlocked } from './levels.js';
-import { describeBuilding, moneyWarning, buildProblemText } from './texts.js';
+import { LEVELS, isUnlocked, levelById, freeLevel, goalStatus } from './levels.js';
+import { advice } from './advisor.js';
+import {
+  describeBuilding, moneyWarning, buildProblemText, eventMessage, eventsRunning, undoText,
+} from './texts.js';
+import { createSettingsForm, createTradeForm, renderEvents, setSwitch } from './panels.js';
+import { setIcon } from './icons.js';
 
 const TAP_CELL = 44;       // ab dieser Feldgröße trifft der Finger sicher
 const DRAW_CELL = 32;      // Ziehen folgt dem Finger, das verzeiht kleinere Felder
 const DRAG_START = 8;      // Pixel, ab denen ein Tipp zum Ziehen wird
 const MIN_PINCH = 12;      // Fingerabstand, unter dem nicht gezoomt wird
 const QUICK_BUILD = ['road', 'house'];
+const ADVICE_DELAY = 150;  // ms Ruhe nach einem Umbau, bis der Berater neu nachdenkt
+const TOP_BAR = 56;        // Platz der Knöpfe oben auf der Karte
 
 const $ = (id) => document.getElementById(id);
 const setText = (el, text) => { if (el.textContent !== String(text)) el.textContent = text; };
@@ -36,13 +46,18 @@ export function createUI(game) {
   const modals = {
     goals: $('goals-modal'), missions: $('missions-modal'),
     victory: $('victory-modal'), confirm: $('confirm-modal'),
+    start: $('start-modal'), settings: $('settings-modal'), trade: $('trade-modal'),
   };
 
   let tool = 'look';
   let selected = null;       // Gebäude, dessen Infos offen sind
   let pending = null;        // {kind: 'build' | 'demolish', type, x, y}
+  let marked = null;         // Gebäude, zu dem der Berater gesprungen ist
   let toastTimer = 0;
+  let adviceTimer = 0;
+  let currentAdvice = null;
   let confirmAction = null;
+  let startAction = null;    // was „Starten“ im Startfenster auslöst
 
   const blocked = () => Object.values(modals).some((m) => m.open);
 
@@ -67,11 +82,70 @@ export function createUI(game) {
     setText($('population'), number.format(game.info.population));
     setText($('month'), number.format(city.month));
     const goals = game.goals;
-    setText($('goals-count'), `${goals.filter((g) => g.done).length}/${goals.length}`);
+    const free = isFree(city);
+    setText($('goals-label'), free ? 'Stadt' : 'Ziele');
+    setText($('goals-count'), free ? '' : `${goals.filter((g) => g.done).length}/${goals.length}`);
+    $('undo-button').disabled = undoInfo(city) === null;
+    renderEvents($('events'), eventsRunning(city, game.info), pickEvent);
     const warning = moneyWarning(city, game.info);
     $('warning').hidden = warning === null;
     setText($('warning-text'), warning ?? '');
     progress();
+  }
+
+  function pickEvent({ name, text, building }) {
+    // Beim getroffenen Gebäude steht alles im Infofeld; eine Meldung verdeckte es nur.
+    if (building) jumpTo(building);
+    else toast(`${name}: ${text}`, 5000);
+  }
+
+  function renderSwitches() {
+    const { sound, guide } = state.prefs;
+    setIcon($('sound-button'), sound ? 'sound-on' : 'sound-off');
+    $('sound-button').setAttribute('aria-pressed', String(sound));
+    setSwitch($('sound-switch'), sound);
+    setSwitch($('guide-switch'), guide);
+  }
+
+  // --- Berater ------------------------------------------------------------------
+
+  function renderAdvice() {
+    clearTimeout(adviceTimer);
+    adviceTimer = 0;
+    const on = Boolean(state.city) && state.prefs.guide;
+    currentAdvice = on ? advice(state.city, game.info, game.level) : null;
+    $('advisor').hidden = !on;
+    if (!on) return;
+    setText($('advisor-text'), currentAdvice.text);
+    $('advisor-go').disabled = !currentAdvice.tool && !currentAdvice.building;
+  }
+
+  /** In großen Städten rechnet der Berater einige ms: nicht bei jedem Feld eines Straßenzugs. */
+  function planAdvice() {
+    clearTimeout(adviceTimer);
+    adviceTimer = setTimeout(renderAdvice, ADVICE_DELAY);
+  }
+
+  function followAdvice() {
+    if (!currentAdvice) return;
+    const { tool: wanted, building: id } = currentAdvice;
+    const building = state.city.buildings.find((b) => b.id === id) ?? null;
+    if (wanted) {
+      chooseTool(wanted);
+      tools.find((el) => el.dataset.tool === wanted)?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+    if (!building) return;
+    if (wanted === 'demolish') {
+      selected = building;
+      pending = { kind: 'demolish', type: building.type, x: building.x, y: building.y };
+      renderPanel();
+      showCell(building);
+    } else if (wanted) {
+      marked = building;
+      showCell(building);
+    } else {
+      jumpTo(building);
+    }
   }
 
   function renderTools() {
@@ -105,6 +179,9 @@ export function createUI(game) {
     setText($('stat-workers'), `${info.workforce} / ${info.jobs}`);
     setText($('stat-taxes'), number.format(info.taxes));
     setText($('stat-upkeep'), number.format(info.upkeep));
+    setText($('stat-trade'), number.format(info.trade.income - info.trade.cost));
+    $('goals-list').hidden = game.goals.length === 0;
+    setText($('restart-label'), isFree(city) ? 'Neue Karte anlegen' : 'Mission neu starten');
   }
 
   function showPanel({ title, text = '', rows = [], problems = [] }, confirmLabel = null, enabled = true) {
@@ -124,6 +201,7 @@ export function createUI(game) {
   function closePanel() {
     selected = null;
     pending = null;
+    marked = null;
     $('info').hidden = true;
     game.requestDraw();
   }
@@ -153,6 +231,7 @@ export function createUI(game) {
         showPanel({ title: 'Wald roden?', text: `Kostet ${clearCost} Denare.`, problems: poor ? ['Zu wenig Denare.'] : [] }, 'Roden', !poor);
       }
     }
+    $('info-trade').hidden = pending !== null || selected?.type !== 'harbour';
   }
 
   function refresh() {
@@ -161,6 +240,19 @@ export function createUI(game) {
     renderTools();
     renderPanel();
     if (modals.goals.open) renderGoals();
+    planAdvice();
+  }
+
+  /** Monatsberichte: Ereignisse melden, Aufstiege hören lassen. */
+  function report(reports) {
+    for (const { started, upgraded } of reports) {
+      if (upgraded.length > 0) game.sound.play('upgrade');
+      for (const event of started) {
+        const { title, text, good } = eventMessage(event, state.city);
+        toast(`${title}. ${text}`, 6000);
+        game.sound.play(good ? 'good' : 'bad');
+      }
+    }
   }
 
   /** Was die Karte zusätzlich zeichnen soll. */
@@ -173,16 +265,51 @@ export function createUI(game) {
       };
     }
     return {
-      selected,
+      selected: selected ?? marked,
       coverage: selected ? coverageRect(selected.type, selected.x, selected.y) : null,
     };
   }
 
-  /** Verschiebt die Karte, falls das Infofeld die angetippte Stelle verdeckt. */
-  function reveal(x, y, clientY) {
-    if (clientY < $('info').getBoundingClientRect().top - view.cellSize) return;
+  /** Rückt ein Feld in die Mitte dessen, was Infofeld und Knöpfe von der Karte frei lassen. */
+  function showCell({ x, y }) {
+    const map = canvas.getBoundingClientRect();
     view.centerOn(x, y);
-    view.panBy(0, -canvas.clientHeight / 4);
+    if (!$('info').hidden) {
+      const info = $('info').getBoundingClientRect();
+      const above = info.top - map.top - TOP_BAR;
+      const beside = map.right - info.right;
+      // Hochformat: Platz über dem Infofeld. Querformat: rechts daneben.
+      if (Math.min(beside, map.height - TOP_BAR) > Math.min(above, map.width)) {
+        view.panBy(info.right + beside / 2 - (map.left + map.width / 2), TOP_BAR / 2);
+      } else {
+        view.panBy(0, TOP_BAR + above / 2 - map.height / 2);
+      }
+    }
+    game.requestDraw();
+  }
+
+  /** Verschiebt die Karte nur, falls das Infofeld die angetippte Stelle verdeckt. */
+  function reveal(cell, { clientX, clientY }) {
+    const info = $('info').getBoundingClientRect();
+    const gap = view.cellSize;
+    if (clientY < info.top - gap || clientX > info.right + gap || clientX < info.left - gap) return;
+    showCell(cell);
+  }
+
+  function jumpTo(building) {
+    chooseTool('look');
+    selected = building;
+    renderPanel();
+    showCell(building);
+  }
+
+  /** Nach dem Drehen des Geräts liegt das Infofeld woanders. */
+  let wide = null;
+  function resized() {
+    const now = innerWidth > innerHeight;
+    const turned = wide !== null && now !== wide;
+    wide = now;
+    if (turned && !$('info').hidden && (pending || selected)) showCell(pending ?? selected);
   }
 
   // --- Bauen und Ansehen --------------------------------------------------------
@@ -194,11 +321,12 @@ export function createUI(game) {
       return false;
     }
     placeBuilding(state.city, type, x, y);
+    game.sound.play('build');
     game.changed();
     return true;
   }
 
-  function tap({ x, y }, clientY) {
+  function tap({ x, y }, event) {
     const { city } = state;
     const building = buildingAt(city, x, y);
     const close = view.cellSize >= TAP_CELL;
@@ -217,6 +345,7 @@ export function createUI(game) {
       if (close && building?.type === 'road') {
         closePanel();
         demolish(city, x, y);
+        game.sound.play('demolish');
         game.changed();
         return;
       }
@@ -237,7 +366,7 @@ export function createUI(game) {
       pending = { kind: 'build', type: tool, x, y };
     }
     renderPanel();
-    reveal(x, y, clientY);
+    reveal({ x, y }, event);
     game.requestDraw();
   }
 
@@ -248,6 +377,7 @@ export function createUI(game) {
       if (build(type, x, y)) closePanel();
     } else if (demolish(state.city, x, y)) {
       closePanel();
+      game.sound.play('demolish');
     } else {
       toast('Zu wenig Denare.');
       return;
@@ -262,10 +392,19 @@ export function createUI(game) {
     if (name === 'road') toast('Ziehen baut Straßen. Zwei Finger verschieben die Karte.');
   }
 
+  $('undo-button').addEventListener('click', () => {
+    const done = state.city && undo(state.city);
+    if (!done) return;
+    closePanel();
+    game.sound.play('undo');
+    toast(undoText(done));
+    game.changed();
+  });
+
   // --- Gesten ---------------------------------------------------------------------
 
   const pointers = new Map();     // id -> {x, y}
-  let gesture = null;             // {startX, startY, moved, multi, mode, cell}
+  let gesture = null;             // {startX, startY, moved, multi, mode, cell}; zugleich ein Bauschritt
 
   const midpoint = () => {
     const [a, b] = [...pointers.values()];
@@ -280,7 +419,8 @@ export function createUI(game) {
       return false;
     }
     if (!problem) {
-      placeBuilding(state.city, 'road', x, y);
+      placeBuilding(state.city, 'road', x, y, gesture);
+      game.sound.play('build');
       game.changed();
     }
     return true;
@@ -362,7 +502,7 @@ export function createUI(game) {
     const onThing = tool === 'look' || tool === 'demolish';
     const cell = onThing ? view.pick(event.clientX, event.clientY)
       : view.cellAt(event.clientX, event.clientY);
-    if (cell) tap(cell, event.clientY);
+    if (cell) tap(cell, event);
   }
   canvas.addEventListener('pointerup', (event) => release(event, false));
   canvas.addEventListener('pointercancel', (event) => release(event, true));
@@ -389,50 +529,91 @@ export function createUI(game) {
     else if (!state.city) showMissions();
   });
 
-  function chooseMission(level) {
-    const { city } = state;
-    if (city?.levelId === level.id) {
-      modals.missions.close();
-      return;
-    }
-    const start = () => {
-      modals.missions.close();
-      game.openMission(level);
-      openGoals();
-    };
-    if (city && city.buildings.length > 0) ask('Deine jetzige Stadt geht dabei verloren. Neue Mission starten?', start);
-    else start();
+  /** Weiter mit der offenen oder abgelegten Stadt dieser Art. */
+  function resume(city) {
+    modals.missions.close();
+    if (city !== state.city) game.switchCity();
   }
 
+  /** Startfenster: Schwierigkeit und Ereignisse wählen; level = null: freies Spiel. */
+  function openStart(level) {
+    const free = level === null;
+    const { name, text } = level ?? levelById(FREE_LEVEL_ID);
+    setText($('start-title'), name);
+    setText($('start-text'), text);
+    // Nur Namen und Zahlen der Ziele: Die Stadt gibt es noch nicht.
+    const goals = free ? [] : goalStatus(level, { money: 0, stock: { grain: 0 } },
+      { population: 0, houses: [], trade: { income: 0 } });
+    $('start-goals').hidden = free;
+    $('start-goals').replaceChildren(...goals.map(({ label, need }) => {
+      const li = create('li');
+      li.append(create('span', '', label), create('span', '', number.format(need)));
+      return li;
+    }));
+    const settings = { ...state.prefs.city };
+    const form = createSettingsForm(settings, { free });
+    $('start-form').replaceChildren(form.el);
+    startAction = () => {
+      const start = () => {
+        modals.start.close();
+        modals.missions.close();
+        game.openMission(level ?? freeLevel({ ...form.map, seed: Math.floor(Math.random() * 2 ** 32) }), settings);
+      };
+      // Mission und freies Spiel haben je einen Platz; verloren geht nur die Stadt derselben Art.
+      const lost = cityOf(state, free);
+      if (!lost?.buildings.length) start();
+      else if (free) ask('Deine jetzige freie Stadt geht dabei verloren. Neue Karte anlegen?', start);
+      else ask(`Deine Stadt in „${levelById(lost.levelId).name}“ geht dabei verloren. Mission starten?`, start);
+    };
+    modals.start.showModal();
+    modals.start.scrollTop = 0;
+  }
+  $('start-confirm').addEventListener('click', () => startAction?.());
+  $('start-cancel').addEventListener('click', () => modals.start.close());
+
+  const cityText = (city) => (city === state.city ? 'Läuft – antippen zum Weiterspielen'
+    : `Wartet in Monat ${number.format(city.month)} – antippen zum Weiterspielen`);
+
   function showMissions() {
+    const running = cityOf(state, false);
+    const freeCity = cityOf(state, true);
+    setText($('free-status'), freeCity ? cityText(freeCity) : 'Ohne Ziele, auf einer eigenen Karte');
     $('mission-list').replaceChildren(...LEVELS.map((level, i) => {
       const open = isUnlocked(state, i);
       const best = state.completed[level.id];
-      const status = state.city?.levelId === level.id ? 'Läuft – antippen zum Weiterspielen'
+      const mine = running?.levelId === level.id;
+      const status = mine ? cityText(running)
         : best !== undefined ? `Geschafft in ${best} Monaten`
           : open ? 'Offen' : 'Erst die vorige Mission abschließen';
       const button = create('button', 'mission');
       button.type = 'button';
-      button.disabled = !open && state.city?.levelId !== level.id;
+      button.disabled = !open && !mine;
       button.append(create('strong', '', `${i + 1}. ${level.name}`), create('span', '', status));
-      button.addEventListener('click', () => chooseMission(level));
+      button.addEventListener('click', () => (mine ? resume(running) : openStart(level)));
       const li = create('li');
       li.append(button);
       return li;
     }));
     if (!modals.missions.open) modals.missions.showModal();
   }
+  $('free-button').addEventListener('click', () => {
+    const city = cityOf(state, true);
+    if (city) resume(city);
+    else openStart(null);
+  });
   // Ohne offene Stadt muss eine Mission gewählt werden.
   modals.missions.addEventListener('close', () => { if (!state.city) showMissions(); });
 
   function openGoals() {
     renderGoals();
     modals.goals.showModal();
+    modals.goals.scrollTop = 0;    // der vorgewählte Knopf steht ganz unten
   }
 
   function showVictory() {
     setText($('victory-text'), `„${game.level.name}“ in ${state.city.month} Monaten geschafft.`);
-    modals.goals.close();
+    for (const modal of [modals.goals, modals.settings, modals.trade]) modal.close();
+    game.sound.play('victory');
     modals.victory.returnValue = '';
     if (!modals.victory.open) modals.victory.showModal();
   }
@@ -443,12 +624,44 @@ export function createUI(game) {
   $('goals-button').addEventListener('click', () => { if (state.city) openGoals(); });
   $('restart-button').addEventListener('click', () => {
     modals.goals.close();
-    ask('Die Stadt dieser Mission wird gelöscht. Neu anfangen?', () => game.openMission(game.level));
+    openStart(isFree(state.city) ? null : game.level);
   });
   $('missions-button').addEventListener('click', () => {
     modals.goals.close();
     showMissions();
   });
+
+  $('settings-button').addEventListener('click', () => {
+    const { settings } = state.city;
+    const form = createSettingsForm(settings, {
+      running: true,
+      onChange() {
+        // Die nächste Stadt beginnt mit den zuletzt gewählten Reglern.
+        state.prefs.city = { ...settings, startMoney: state.prefs.city.startMoney };
+        game.changed();
+      },
+    });
+    $('settings-form').replaceChildren(form.el);
+    modals.goals.close();
+    modals.settings.showModal();
+  });
+
+  function openTrade() {
+    const form = createTradeForm(state.city, game.info, () => {
+      game.changed();
+      form.refresh(game.info);
+    });
+    const { harbours } = game.info.trade;
+    setText($('trade-text'), harbours === 0
+      ? 'Kein Hafen ist in Betrieb. Er braucht Wasser nebenan, eine Straße und Arbeiter. Was du hier einstellst, gilt, sobald er läuft.'
+      : `${harbours === 1 ? 'Ein Hafen bewegt' : `${harbours} Häfen bewegen`} bis zu ${harbours * TRADE.amount} Stück je Ware und Monat. Verkauft wird, was über das halbe Lager hinausgeht, gekauft bis zum halben Lager.`);
+    $('trade-form').replaceChildren(form.el);
+    modals.goals.close();
+    modals.trade.showModal();
+  }
+  $('trade-button').addEventListener('click', openTrade);
+  $('info-trade').addEventListener('click', openTrade);
+
   // Tipp neben ein Fenster schließt es.
   for (const modal of Object.values(modals)) {
     modal.addEventListener('click', (event) => {
@@ -470,6 +683,26 @@ export function createUI(game) {
       renderTools();
     });
   }
+  function toggleSound() {
+    state.prefs.sound = !state.prefs.sound;
+    game.sound.setEnabled(state.prefs.sound);
+    renderSwitches();
+    game.persist();
+  }
+  function toggleGuide() {
+    state.prefs.guide = !state.prefs.guide;
+    renderSwitches();
+    renderAdvice();
+    game.persist();
+  }
+  $('sound-button').addEventListener('click', toggleSound);
+  $('sound-switch').addEventListener('click', toggleSound);
+  $('guide-switch').addEventListener('click', toggleGuide);
+  $('advisor-go').addEventListener('click', followAdvice);
+  $('advisor-close').addEventListener('click', () => {
+    toggleGuide();
+    toast('Berater ausgeblendet. Du findest ihn unter „Einstellungen“ wieder.', 4000);
+  });
   $('info-close').addEventListener('click', closePanel);
   $('info-cancel').addEventListener('click', closePanel);
   $('info-confirm').addEventListener('click', confirmPending);
@@ -478,10 +711,16 @@ export function createUI(game) {
   });
 
   renderTools();
+  renderSwitches();
+  resized();
   return {
-    toast, refresh, progress, overlay, blocked, showMissions, showVictory,
+    toast, refresh, progress, report, overlay, blocked, resized, showMissions, showVictory,
+    /** Nach dem Wechsel der Stadt. */
     reset() {
       chooseTool('look');
+      // Gleiche Ereignisse in zwei Städten meinen verschiedene Gebäude.
+      delete $('events').dataset.key;
+      renderAdvice();
       $('toast').hidden = true;
     },
   };
