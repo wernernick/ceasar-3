@@ -29,6 +29,17 @@ braucht Straßenanschluss), kein Militär, kein Offline-Fortschritt.
    Straßen ziehen, Karte verschieben und zoomen, Speichern, Versionsnummern
    gegen alten Browser-Cache.
 
+## Hinweise aus der Prüfung von Paket 1
+- Engine: Beim Laden bleiben nur `id, type, x, y, level, residents, progress`
+  erhalten, `residents` wird abgerundet. Weitere Felder in `sanitizeBuildings()`
+  (state.js) ergänzen, sonst gehen sie verloren.
+- Engine: Ein beschädigter Stand kann Gebäude auf Wasser, Wald oder Fels
+  enthalten; das muss die Engine aushalten.
+- Engine und Oberfläche: `buildingAt()` durchsucht die ganze Liste. Je Takt oder
+  Frame einen Feld-Index aufbauen.
+- Inhalt: `startLevel()` füllt fehlendes Gelände still mit Wiese. Für `levels.js`
+  prüfen, dass jede Karte genau size² gültige Zeichen hat.
+
 ## Prüfpunkte für Thread Q
 - Läuft ohne Build-Step; alle Importe relativ mit `.js`.
 - Nur eigene Grafiken (HTML/CSS/SVG/Canvas).

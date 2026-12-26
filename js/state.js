@@ -19,6 +19,9 @@ export const BACKUP_KEY = 'colonia-aurelia-backup';
 /** MIGRATIONS[n] hebt Version n auf n+1. Version 1 ist die erste. */
 const MIGRATIONS = {};
 
+/** Höhere Gebäude-IDs gelten als beschädigt. */
+const MAX_ID = 1e9;
+
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key);
 function num(v, fallback, min = 0, max = ECONOMY.maxValue) {
@@ -158,8 +161,8 @@ function sanitizeBuildings(raw, size) {
     for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) cells.push((b.y + dy) * size + b.x + dx);
     if (cells.some((c) => taken.has(c))) continue;
     cells.forEach((c) => taken.add(c));
-    let id = int(b.id, 0, 0, Number.MAX_SAFE_INTEGER);
-    if (id < 1 || ids.has(id)) {
+    let { id } = b;
+    if (!Number.isInteger(id) || id < 1 || id > MAX_ID || ids.has(id)) {
       while (ids.has(free)) free++;
       id = free;
     }
@@ -185,7 +188,8 @@ function sanitizeCity(raw) {
     month: int(raw.month, 0, 0),
     monthProgress: num(raw.monthProgress, 0, 0, 1),
     won: raw.won === true,
-    nextId: buildings.reduce((max, b) => Math.max(max, b.id + 1), int(raw.nextId, 1, 1)),
+    nextId: buildings.reduce((max, b) => Math.max(max, b.id + 1),
+      Number.isInteger(raw.nextId) && raw.nextId >= 1 && raw.nextId <= MAX_ID ? raw.nextId : 1),
     map: { size, terrain: cleanTerrain(raw.map.terrain, size) },
     stock: Object.fromEntries(Object.keys(GOODS).map((k) => [k, num(stock[k], 0)])),
     buildings,
