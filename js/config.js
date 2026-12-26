@@ -64,3 +64,28 @@ export const GOODS = Object.freeze({
   clay:    Object.freeze({ name: 'Ton' }),
   pottery: Object.freeze({ name: 'Geschirr' }),
 });
+
+/**
+ * Betriebe. Ein Durchgang dauert `months` bei voller Besetzung und verbraucht
+ * `input`, sobald er fertig ist. Fehlt Material oder Lagerplatz, wartet er.
+ */
+export const PRODUCTION = Object.freeze({
+  farm:    Object.freeze({ months: 3, output: 'grain', amount: 36 }),
+  claypit: Object.freeze({ months: 1, output: 'clay', amount: 4 }),
+  pottery: Object.freeze({ months: 1, input: 'clay', inputAmount: 4, output: 'pottery', amount: 4 }),
+});
+
+/** Regeln der Simulation (engine.js). */
+export const RULES = Object.freeze({
+  workforceShare: 0.5,       // Anteil der Einwohner, der arbeitet
+  minStaff: 0.5,             // ab diesem Anteil besetzt wirken Dienste und Speicher
+  settlersPerMonth: 3,       // Zuzug je Haus
+  leaversPerMonth: 3,        // Wegzug je Haus ohne Straßenanschluss
+  graceMonths: 2,            // so lange hält ein Haus Mangel aus, bevor es absteigt
+  grainPerResident: 0.2,     // je Monat, nur Häuser, die Nahrung brauchen
+  potteryPerResident: 0.03,  // je Monat, nur Häuser, die Waren brauchen
+  granaryCapacity: 200,      // Getreide je besetztem Speicher
+  goodsCapacity: 100,        // Ton und Geschirr, stadtweit
+  /** Wer bei Arbeitermangel zuerst Leute bekommt. */
+  workPriority: Object.freeze(['farm', 'granary', 'market', 'forum', 'temple', 'claypit', 'pottery']),
+});

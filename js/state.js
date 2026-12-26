@@ -7,8 +7,8 @@
 //     map: { size, terrain },            // terrain: size² Zeichen, siehe TERRAIN
 //     stock: { grain, clay, pottery },
 //     buildings: [{ id, type, x, y, level, residents, progress }] }
-//   x, y = linke obere Ecke. level/residents gelten für Häuser, progress für
-//   Betriebe; diese Felder pflegt die Engine.
+//   x, y = linke obere Ecke. level/residents gelten für Häuser. progress:
+//   bei Betrieben Fortschritt 0..1, bei Häusern Monate mit Mangel. Pflegt die Engine.
 
 import { TERRAIN, MAP, ECONOMY, TIME, BUILDINGS, HOUSE_LEVELS, GOODS } from './config.js';
 
