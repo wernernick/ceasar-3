@@ -103,8 +103,8 @@ Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
   `city.seed` und dem Monat, damit Speichern und Laden denselben Verlauf ergibt. Bei
   `events: 'off'` startet nichts Neues, Laufendes endet normal; `nextEvent` beim
   Wiedereinschalten neu setzen. Beginn und Ende im Monatsbericht melden. Ein
-  getroffenes Gebäude steht still (`problem: 'event'`); wird es abgerissen, endet das
-  Ereignis.
+  getroffenes Gebäude steht still (`problem: 'event'`); gibt es das Ziel
+  nicht mehr (Abriss oder `undo()`), endet das Ereignis.
 
 ### Paket 3 – Inhalt und Balancing (`levels.js`, neu `advisor.js`, Werte in `config.js`)
 - Mission 1: Ziel so ändern, dass Brunnen nötig sind (z. B. 8 Hütten).
@@ -126,6 +126,7 @@ Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
   `HEIGHT` für `pick()`; Namen für `bath` und `culture` in `NEED_NAMES`.
 - Problemzeichen über Gebäuden: je Mangel ein eigenes, auch ohne Farbe
   unterscheidbares Zeichen; bei Häusern, was gerade fehlt. Weit herausgezoomt bündeln.
+- `texts.js` liest noch `RULES`: Wo es um Geduld oder Verbrauch geht, gilt `city.settings`.
 - Beraterzeile, Rückgängig-Knopf, Tonknopf, Ereignis-Anzeige, Handelsfenster,
   Startfenster mit Schwierigkeitsgrad und Reglern, Eintrag „Freies Spiel“.
 - Querformat: Werkzeuge an der Seite, Karte in voller Höhe, ab 568 × 320 px.
@@ -139,6 +140,10 @@ Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
   Werkzeug, Regler auch im laufenden Spiel, Ereignisse mit einem Tipp aus- und
   einschaltbar, Handel, Ton, freies Spiel und Wechsel zwischen den Städten.
 - Die Warnung „Stadt geht verloren“ nur, wenn `cityOf()` dieselbe Art schon belegt.
+- `main.js` prüft beim Laden nur `state.city` gegen `levelById()`; `state.parked` ebenso
+  prüfen, sonst öffnet ein Wechsel eine Stadt ohne Mission.
+- Alte Städte haben Ereignisse aus, neue starten nach `state.prefs.city` mit „normal“.
+  Das Startfenster muss diese Wahl deutlich zeigen.
 - Drehen des Geräts mitten im Bauen, Gesten und alte Spielstände prüfen. Danach
   Ausgabe A: `?v=4`, neue Module in die Import-Map.
 
