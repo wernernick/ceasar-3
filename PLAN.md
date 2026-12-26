@@ -1,7 +1,7 @@
 # Colonia Aurelia – Bauplan
 
 Ein eigenes, vereinfachtes Römer-Aufbauspiel für den Handy-Browser (iPhone,
-Hochformat). Eigener Name, eigene Grafiken, Texte und Missionen; nichts wird aus
+Hoch- und Querformat). Eigener Name, eigene Grafiken, Texte und Missionen; nichts wird aus
 bestehenden Spielen übernommen. Oberfläche auf Deutsch.
 
 Technik: statische Dateien ohne Build-Step, ES-Module mit relativen Pfaden und
@@ -65,3 +65,92 @@ Eigener Stil; nichts wird von bestehenden Spielen abgezeichnet oder nachgebaut.
   (sonst stehen die Figuren still). In `ui.js` beim Ansehen und Abreißen
   `view.pick()` statt `view.cellAt()` nehmen, damit auch Dächer antippbar sind.
   Gesten auf der schrägen Karte nachprüfen. `?v=` gemeinsam hochzählen.
+
+## Ausbau 2: Komfort, Ereignisse, neue Gebäude, freies Spiel, Rundgang
+Gewünscht: 1 Rückgängig, 2 Problemzeichen über Gebäuden, 3 Beraterzeile und geführte
+erste Mission, 5 Ereignisse (abschaltbar), 6 Therme, Theater und Hafen mit Handel,
+7 freies Spiel und weitere Missionen mit einstellbaren Reglern, 8 Ton mit
+Stummschalter, 9 nur Bewegtes neu zeichnen, dazu Querformat und ein 3D-Rundgang.
+
+**Reihenfolge: 1 → 2 → 3 → 4 → 5, danach der Rundgang (6).** Jedes Paket baut auf dem
+Zweig des vorigen auf und geht durch Thread Q. Auf `main` kommt der Ausbau in zwei
+Ausgaben, weil `main` sofort das laufende Spiel ist und die Teile einander brauchen
+(ohne Paket 4 hätte die Therme kein Bild):
+- **Ausgabe A (v=4):** Pakete 1 bis 5 gemeinsam nach der Freigabe von Paket 5.
+- **Ausgabe B (v=5):** der Rundgang.
+
+Alte Spielstände laufen unverändert weiter: Bei ihnen sind Ereignisse aus, alle Regler
+stehen auf den bisherigen Werten, die Stufen Zelt bis Villa behalten ihre Bedürfnisse.
+
+### Paket 1 – Daten und Speichern (`config.js`, `state.js`, `manifest.json`)
+Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
+- `undo(city)`, `undoInfo(city)`; `placeBuilding`/`demolish` nehmen ein `stroke`-Objekt,
+  damit ein ganzer Straßenzug ein Schritt ist.
+- `city.settings` mit `SETTINGS`, `DIFFICULTIES`, `changeSetting`, `difficultySettings`,
+  `difficultyOf`; `state.prefs` (Ton, Berater, zuletzt gewählte Regler).
+- `city.trade` mit `TRADE`, `setTrade`; `city.events` mit `EVENTS`, `EVENT_PACE`.
+- Eigener Platz für das freie Spiel: `state.parked`, `cityOf`, `switchCity`, `isFree`.
+- Gebäude `baths`, `theatre`, `harbour`; Hausstufen „Domus“ und „Palast“.
+
+### Paket 2 – Simulation (`engine.js`)
+- Regler anwenden: `patience` statt `RULES.graceMonths`, `growth` statt
+  `settlersPerMonth`, `appetite` auf den Verbrauch, `taxes` und `upkeep` als Faktor.
+  Mit Standardwerten muss exakt das bisherige Ergebnis herauskommen.
+- Dienste `bath` und `culture` wirken wie `faith`.
+- Hafen: monatlich nach `city.trade` und `TRADE` kaufen und verkaufen, auch auf Kredit
+  nie; Einnahmen und Ausgaben in `analyze()` und im Monatsbericht getrennt ausweisen.
+- Ereignisse nach `EVENT_PACE` auslosen, Wirkung nach `EVENTS`. Zufall nur aus
+  `city.seed` und dem Monat, damit Speichern und Laden denselben Verlauf ergibt. Bei
+  `events: 'off'` startet nichts Neues, Laufendes endet normal; `nextEvent` beim
+  Wiedereinschalten neu setzen. Beginn und Ende im Monatsbericht melden. Ein
+  getroffenes Gebäude steht still (`problem: 'event'`); wird es abgerissen, endet das
+  Ereignis.
+
+### Paket 3 – Inhalt und Balancing (`levels.js`, neu `advisor.js`, Werte in `config.js`)
+- Mission 1: Ziel so ändern, dass Brunnen nötig sind (z. B. 8 Hütten).
+- Drei bis vier weitere Missionen mit Hafen, Therme und Theater, mit eigener Lage und
+  eigenem Ziel statt nur größerer Zahlen.
+- Freies Spiel: `freeLevel({ size, landscape, seed })` erzeugt eine spielbare Karte mit
+  `id: FREE_LEVEL_ID`, ohne Ziele. `levelById(FREE_LEVEL_ID)` muss Name und Text
+  liefern, sonst verwirft `main.js` die Stadt beim Laden.
+- `advisor.js`, reine Funktion: `advice(city, info, level)` gibt genau einen nächsten
+  Rat `{ id, text, tool?, building? }`, Wichtigstes zuerst (keine Straße, kein Wasser,
+  Hunger, Schulden, nächste Stufe, Ziel). Die geführte erste Mission folgt aus dem
+  Zustand der Stadt, es wird kein Schritt gespeichert.
+- Regler, Schwierigkeitsgrade, Preise und Ereignisse mit simulierten Partien prüfen:
+  Jede Mission ist auf „Schwer“ mit häufigen Ereignissen schaffbar, Handel ist keine
+  Gelddruckmaschine (auch Kaufen und sofort Verkaufen nicht).
+
+### Paket 4 – Oberfläche und Grafik (`index.html`, `style.css`, `render.js`, `sprites.js`, `icons.js`, `texts.js`, neu `sound.js`)
+- Bilder für Therme, Theater, Hafen, Domus und Palast; Werkzeugknöpfe; Höhen in
+  `HEIGHT` für `pick()`; Namen für `bath` und `culture` in `NEED_NAMES`.
+- Problemzeichen über Gebäuden: je Mangel ein eigenes, auch ohne Farbe
+  unterscheidbares Zeichen; bei Häusern, was gerade fehlt. Weit herausgezoomt bündeln.
+- Beraterzeile, Rückgängig-Knopf, Tonknopf, Ereignis-Anzeige, Handelsfenster,
+  Startfenster mit Schwierigkeitsgrad und Reglern, Eintrag „Freies Spiel“.
+- Querformat: Werkzeuge an der Seite, Karte in voller Höhe, ab 568 × 320 px.
+- Nur Bewegtes neu zeichnen: Ruhendes in Ebenen zwischenspeichern, je Bild nur Figuren
+  und Belebtes erneuern. Vorher und nachher die Zeit je Bild messen und nennen.
+- `sound.js`: kurze, selbst erzeugte Klänge (WebAudio, keine Dateien): bauen, abreißen,
+  Aufstieg, Ereignis, Sieg. Erst nach der ersten Berührung starten (iPhone).
+
+### Paket 5 – Zusammenbau (`ui.js`, `main.js`)
+- Rückgängig (Geste als `stroke` übergeben), Berater mit Sprung zum Gebäude oder
+  Werkzeug, Regler auch im laufenden Spiel, Ereignisse mit einem Tipp aus- und
+  einschaltbar, Handel, Ton, freies Spiel und Wechsel zwischen den Städten.
+- Die Warnung „Stadt geht verloren“ nur, wenn `cityOf()` dieselbe Art schon belegt.
+- Drehen des Geräts mitten im Bauen, Gesten und alte Spielstände prüfen. Danach
+  Ausgabe A: `?v=4`, neue Module in die Import-Map.
+
+### Paket 6 – 3D-Rundgang (neu `tour.js` von Thread 4, Anschluss von Thread 5)
+- Geführte Kamerafahrt in Augenhöhe entlang der Straßen, vorbei an den wichtigsten
+  Gebäuden; Ziehen schaut sich um, dazu Pause und Schließen.
+- WebGL ohne fremde Bibliothek, einfache eigene Körper aus Quadern, Dächern und Säulen.
+  Erst beim Öffnen laden (`import()`). Liest die Stadt nur, die Zeit steht still.
+- Fehlt WebGL oder gibt es keine Straße, erscheint ein Hinweis statt eines Fehlers.
+
+### Zusätzliche Prüfpunkte für Thread Q
+- Spielstände des bisherigen `main` ergeben dieselbe Stadt und denselben Verlauf.
+- Ereignisse aus heißt: keine neuen Ereignisse, in jeder Kombination der Regler.
+- Hoch- und Querformat ohne Umbruch, Touch-Ziele mindestens 44 × 44 px.
+- Kein Ton vor der ersten Berührung und keiner bei Stummschaltung.
