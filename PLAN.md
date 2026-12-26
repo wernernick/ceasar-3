@@ -131,6 +131,19 @@ Fertig. Für die nächsten Pakete:
   Jede Mission ist auf „Schwer“ mit häufigen Ereignissen schaffbar, Handel ist keine
   Gelddruckmaschine (auch Kaufen und sofort Verkaufen nicht).
 
+Fertig. Für die nächsten Pakete:
+- `levels.js`: vier neue Missionen am Ende der Liste, `freeLevel()`, Auswahl für das
+  Startfenster in `FREE` (config.js). Neue Zielarten `trade` und `grain`; `goalStatus()`
+  liefert Namen und Zahlen wie bisher. Der Startwert `seed` kommt von Paket 5.
+- `advice()` gibt immer genau einen Rat. `tool` kann auch `'demolish'` sein. Ohne `tool`
+  gibt es nichts zu bauen: warten, sparen oder im Hafen umstellen (`buy-grain`,
+  `buy-pottery`, `sell-pottery`, `sell-clay`; `building` ist dann der Hafen). Nach
+  Umbau und Monatswechsel aufrufen, nicht je Frame (große Stadt: um 10 ms).
+- Neues Ereignis `storm` (Unwetter): Es braucht ein eigenes Zeichen. Es gleicht die
+  erfreulichen Ereignisse aus.
+- Handel: 40 statt 20 Einheiten je Hafen; Ton kaufen und Geschirr verkaufen bringt
+  nichts, mit Unterhalt sogar Verlust.
+
 ### Paket 4 – Oberfläche und Grafik (`index.html`, `style.css`, `render.js`, `sprites.js`, `icons.js`, `texts.js`, neu `sound.js`)
 - Bilder für Therme, Theater, Hafen, Domus und Palast; Werkzeugknöpfe; Höhen in
   `HEIGHT` für `pick()`; Namen für `bath` und `culture` in `NEED_NAMES`.

@@ -101,11 +101,13 @@ export const RULES = Object.freeze({
  * `reserve` × Lagerplatz liegt, gekauft nur bis dorthin.
  */
 export const TRADE = Object.freeze({
-  amount: 20,
+  amount: 40,
   reserve: 0.5,
-  prices: Object.freeze({           // Denare je Einheit
-    grain:   Object.freeze({ buy: 1.2, sell: 0.5 }),
-    clay:    Object.freeze({ buy: 1.5, sell: 0.6 }),
+  // Denare je Einheit. Jeder Verkaufspreis bleibt auch mit Händlerflotte unter dem
+  // Kaufpreis, und Ton zu kaufen kostet so viel, wie das Geschirr daraus einbringt.
+  prices: Object.freeze({
+    grain:   Object.freeze({ buy: 0.5, sell: 0.35 }),
+    clay:    Object.freeze({ buy: 2, sell: 0.6 }),
     pottery: Object.freeze({ buy: 4, sell: 2 }),
   }),
 });
@@ -155,6 +157,8 @@ export const EVENT_PACE = Object.freeze({
  * targets: trifft ein Gebäude dieser Typen, das so lange stillsteht.
  * guard: Dienst, der schützt (Umkreis beim Ziel, sonst irgendwo in der Stadt aktiv).
  * requires: nur wenn ein solches Gebäude in Betrieb ist.
+ * Das Unwetter wiegt die erfreulichen Ereignisse auf: Es trifft auch eine rundum
+ * geschützte Stadt, sonst würden häufige Ereignisse reicher machen als gar keine.
  */
 const event = (def) => Object.freeze({
   good: false, months: 0, effect: Object.freeze({}), targets: null, guard: null, requires: null, ...def,
@@ -163,14 +167,28 @@ export const EVENTS = Object.freeze({
   fire:     event({ name: 'Feuer', text: 'Ein Gebäude steht bis zur Reparatur still. Brunnen in der Nähe verhindern Brände.', months: 2, targets: Object.freeze(['farm', 'granary', 'market', 'claypit', 'pottery', 'harbour']), guard: 'water' }),
   drought:  event({ name: 'Dürre', text: 'Die Höfe ernten nur halb so viel.', months: 3, effect: Object.freeze({ farm: 0.5 }) }),
   fever:    event({ name: 'Fieber', text: 'Viele Arbeiter liegen krank. Eine Therme schützt davor.', months: 2, effect: Object.freeze({ workforce: 0.7 }), guard: 'bath' }),
-  harvest:  event({ name: 'Reiche Ernte', text: 'Die Höfe ernten deutlich mehr.', good: true, months: 3, effect: Object.freeze({ farm: 1.5 }) }),
-  festival: event({ name: 'Stadtfest', text: 'Das Theater lockt Gäste an, die Steuern steigen.', good: true, months: 2, effect: Object.freeze({ taxes: 1.25 }), requires: 'theatre' }),
-  merchants: event({ name: 'Händlerflotte', text: 'Der Hafen erzielt bessere Preise.', good: true, months: 3, effect: Object.freeze({ trade: 1.5 }), requires: 'harbour' }),
-  gift:     event({ name: 'Geschenk des Senats', text: 'Rom belohnt den Fleiß deiner Bürger.', good: true, effect: Object.freeze({ gift: 0.5 }) }),
+  storm:    event({ name: 'Unwetter', text: 'Aufgeweichte Straßen: Die Steuereintreiber kommen kaum voran.', months: 3, effect: Object.freeze({ taxes: 0.7 }) }),
+  harvest:  event({ name: 'Reiche Ernte', text: 'Die Höfe ernten mehr als sonst.', good: true, months: 3, effect: Object.freeze({ farm: 1.25 }) }),
+  festival: event({ name: 'Stadtfest', text: 'Das Theater lockt Gäste an, die Steuern steigen.', good: true, months: 2, effect: Object.freeze({ taxes: 1.15 }), requires: 'theatre' }),
+  merchants: event({ name: 'Händlerflotte', text: 'Der Hafen erzielt bessere Preise.', good: true, months: 3, effect: Object.freeze({ trade: 1.25 }), requires: 'harbour' }),
+  gift:     event({ name: 'Geschenk des Senats', text: 'Rom belohnt den Fleiß deiner Bürger.', good: true, effect: Object.freeze({ gift: 0.1 }) }),
 });
 
 /** Kennung (levelId) der Stadt im freien Spiel. */
 export const FREE_LEVEL_ID = 'frei';
+
+/** Auswahl für das freie Spiel, siehe freeLevel() in levels.js. */
+export const FREE = Object.freeze({
+  money: 2000,
+  sizes: Object.freeze([[20, 'klein'], [28, 'mittel'], [36, 'groß']]
+    .map(([value, label]) => Object.freeze({ value, label }))),
+  landscapes: Object.freeze({
+    river:  Object.freeze({ name: 'Flussland', description: 'Ein Fluss, viel Platz auf einer Seite.' }),
+    coast:  Object.freeze({ name: 'Küste', description: 'Offenes Land am Meer.' }),
+    lakes:  Object.freeze({ name: 'Seenland', description: 'Mehrere Seen, reichlich Ackerland.' }),
+    island: Object.freeze({ name: 'Insel', description: 'Ringsum Wasser, knapper Platz.' }),
+  }),
+});
 
 /** Rückgängig: höchstens so viele Schritte und nur so viele Monate zurück. */
 export const UNDO = Object.freeze({ maxSteps: 30, maxMonths: 1 });
