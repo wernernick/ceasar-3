@@ -38,7 +38,7 @@ export function findSigns(city, info) {
     if (kind === 'event') kind = info.events.find((e) => e.target === building.id)?.type ?? 'event';
     if (!kind && building.type === 'house') kind = houseLacks(info, building)[0] ?? null;
     if (kind) {
-      signs.push({ kind, wish: false, building, count: 1 });
+      signs.push({ kind, wish: false, event: entry.problem === 'event', building, count: 1 });
     } else if (building.type === 'house') {
       const { next, missing } = houseStatus(info, building);
       if (next === null || missing.length === 0 || missing.includes('residents')) continue;
@@ -52,19 +52,25 @@ export function findSigns(city, info) {
 /**
  * position(sign) liefert [x, y] auf dem Bildschirm. Aus nahen Zeichen wird eines mit der
  * Anzahl; mixed: auch aus verschiedenen Ursachen, dann zählt die häufigste. Wünsche
- * weichen Mängeln in der Nähe. Rückgabe: [{ ...sign, x, y }].
+ * weichen Mängeln in der Nähe. Ereignisse (Feuer) stehen immer für sich und liegen
+ * obenauf. Rückgabe: [{ ...sign, x, y }].
  */
 export function bundle(signs, position, distance, mixed) {
   const groups = [];
+  const events = [];
   for (const sign of [...signs].sort((a, b) => a.wish - b.wish)) {
     const [x, y] = position(sign);
+    if (sign.event) {
+      events.push({ x, y, signs: [sign] });
+      continue;
+    }
     const near = groups.find((g) => (sign.wish || mixed || g.signs[0].kind === sign.kind)
       && Math.hypot(g.x - x, g.y - y) < distance);
     if (near && sign.wish) continue;
     if (near) near.signs.push(sign);
     else groups.push({ x, y, signs: [sign] });
   }
-  return groups.map(({ x, y, signs: list }) => {
+  return [...groups, ...events].map(({ x, y, signs: list }) => {
     const votes = new Map();
     for (const { kind } of list) votes.set(kind, (votes.get(kind) ?? 0) + 1);
     const [kind] = [...votes].sort((a, b) => b[1] - a[1])[0];
