@@ -47,3 +47,7 @@ braucht Straßenanschluss), kein Militär, kein Offline-Fortschritt.
   und lange Pausen.
 - Touch-Ziele mindestens 44 × 44 px, nichts bricht bei 360 px Breite um.
 - Leerer oder kaputter Speicherstand wird abgefangen.
+
+## Veröffentlichen
+Bei jeder Veröffentlichung in `index.html` alle `?v=…` gemeinsam hochzählen
+(CSS, `main.js`, Import-Map) und neue Module in die Import-Map eintragen.

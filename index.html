@@ -12,7 +12,24 @@
   <meta name="apple-mobile-web-app-title" content="Aurelia">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%237a2e22'/%3E%3Cpath%20d='M7%208h18M10%208v16M16%208v16M22%208v16M7%2024h18'%20stroke='%23f2e6cc'%20stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css">
+  <!-- Version: Bei jeder Veröffentlichung ALLE ?v=… in dieser Datei auf dieselbe neue
+       Zahl setzen und neue Module in die Import-Map eintragen. Sonst mischt der
+       Browser-Cache alte und neue Dateien. -->
+  <link rel="stylesheet" href="./style.css?v=1">
+  <script type="importmap">
+  {
+    "imports": {
+      "./js/config.js": "./js/config.js?v=1",
+      "./js/engine.js": "./js/engine.js?v=1",
+      "./js/icons.js": "./js/icons.js?v=1",
+      "./js/levels.js": "./js/levels.js?v=1",
+      "./js/render.js": "./js/render.js?v=1",
+      "./js/state.js": "./js/state.js?v=1",
+      "./js/texts.js": "./js/texts.js?v=1",
+      "./js/ui.js": "./js/ui.js?v=1"
+    }
+  }
+  </script>
 </head>
 <body>
   <div id="app" class="app">
@@ -119,6 +136,6 @@
     mountIcons(document);
     for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
   </script>
-  <script type="module" src="./js/main.js"></script>
+  <script type="module" src="./js/main.js?v=1"></script>
 </body>
 </html>
