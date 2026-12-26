@@ -1,7 +1,8 @@
 // Colonia Aurelia – Bedienung: Anzeige, Dialoge und Gesten auf der Karte.
 //
 // Ein Finger verschiebt (mit dem Werkzeug Straße: zeichnet), zwei Finger zoomen
-// und verschieben. Ab 44 px je Feld bauen Straße und Wohnplatz sofort; sonst
+// und verschieben. „Ansehen“ und „Abriss“ treffen auch Dächer (view.pick),
+// gebaut wird auf dem Bodenfeld (view.cellAt). Ab 44 px je Feld bauen Straße und Wohnplatz sofort; sonst
 // zeigt ein Tipp erst eine Vorschau mit „Bauen“ / „Abbrechen“.
 
 import { BUILDINGS } from './config.js';
@@ -13,6 +14,7 @@ import { LEVELS, isUnlocked } from './levels.js';
 import { describeBuilding, moneyWarning, buildProblemText } from './texts.js';
 
 const TAP_CELL = 44;       // ab dieser Feldgröße trifft der Finger sicher
+const DRAW_CELL = 32;      // Ziehen folgt dem Finger, das verzeiht kleinere Felder
 const DRAG_START = 8;      // Pixel, ab denen ein Tipp zum Ziehen wird
 const MIN_PINCH = 12;      // Fingerabstand, unter dem nicht gezoomt wird
 const QUICK_BUILD = ['road', 'house'];
@@ -300,6 +302,11 @@ export function createUI(game) {
 
   canvas.addEventListener('pointerdown', (event) => {
     if (!state.city || (event.pointerType === 'mouse' && event.button > 2)) return;
+    // Ein erster Finger beginnt neu: iOS meldet das Ende einer Berührung nicht immer.
+    if (event.isPrimary) {
+      pointers.clear();
+      gesture = null;
+    }
     try { canvas.setPointerCapture(event.pointerId); } catch { /* Zeiger schon weg */ }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size === 1) {
@@ -330,7 +337,7 @@ export function createUI(game) {
       if (Math.hypot(next.x - gesture.startX, next.y - gesture.startY) < DRAG_START) return;
       gesture.moved = true;
       const draws = tool === 'road' && !gesture.multi && gesture.button === 0
-        && gesture.cell && view.cellSize >= TAP_CELL;
+        && gesture.cell && view.cellSize >= DRAW_CELL;
       gesture.mode = draws ? 'road' : 'pan';
       if (draws) {
         closePanel();
@@ -352,7 +359,9 @@ export function createUI(game) {
     const { moved, multi, button } = gesture;
     gesture = null;
     if (cancelled || moved || multi || button !== 0) return;
-    const cell = view.cellAt(event.clientX, event.clientY);
+    const onThing = tool === 'look' || tool === 'demolish';
+    const cell = onThing ? view.pick(event.clientX, event.clientY)
+      : view.cellAt(event.clientX, event.clientY);
     if (cell) tap(cell, event.clientY);
   }
   canvas.addEventListener('pointerup', (event) => release(event, false));

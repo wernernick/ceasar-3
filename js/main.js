@@ -67,6 +67,8 @@ function frame(now) {
     if (advance(state, dt).length > 0) game.changed();
     if (state.city.monthProgress !== before) ui.progress();
   }
+  // Figuren laufen in Spielzeit; bei Pause und offenen Dialogen stehen sie.
+  if (state.city && view.tick(ui.blocked() ? 0 : dt * state.speed)) dirty = true;
   if (dirty && state.city) {
     dirty = false;
     view.draw(state.city, { info: game.info, ...ui.overlay() });
