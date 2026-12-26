@@ -15,27 +15,27 @@
   <!-- Version: Bei jeder Veröffentlichung ALLE ?v=… in dieser Datei auf dieselbe neue
        Zahl setzen und neue Module in die Import-Map eintragen. Sonst mischt der
        Browser-Cache alte und neue Dateien. -->
-  <link rel="stylesheet" href="./style.css?v=5">
+  <link rel="stylesheet" href="./style.css?v=6">
   <script type="importmap">
   {
     "imports": {
-      "./js/advisor.js": "./js/advisor.js?v=5",
-      "./js/config.js": "./js/config.js?v=5",
-      "./js/engine.js": "./js/engine.js?v=5",
-      "./js/icons.js": "./js/icons.js?v=5",
-      "./js/levels.js": "./js/levels.js?v=5",
-      "./js/panels.js": "./js/panels.js?v=5",
-      "./js/render.js": "./js/render.js?v=5",
-      "./js/signs.js": "./js/signs.js?v=5",
-      "./js/sound.js": "./js/sound.js?v=5",
-      "./js/sprites.js": "./js/sprites.js?v=5",
-      "./js/state.js": "./js/state.js?v=5",
-      "./js/texts.js": "./js/texts.js?v=5",
-      "./js/tour-models.js": "./js/tour-models.js?v=5",
-      "./js/tour-path.js": "./js/tour-path.js?v=5",
-      "./js/tour.js": "./js/tour.js?v=5",
-      "./js/ui.js": "./js/ui.js?v=5",
-      "./js/walkers.js": "./js/walkers.js?v=5"
+      "./js/advisor.js": "./js/advisor.js?v=6",
+      "./js/config.js": "./js/config.js?v=6",
+      "./js/engine.js": "./js/engine.js?v=6",
+      "./js/icons.js": "./js/icons.js?v=6",
+      "./js/levels.js": "./js/levels.js?v=6",
+      "./js/panels.js": "./js/panels.js?v=6",
+      "./js/render.js": "./js/render.js?v=6",
+      "./js/signs.js": "./js/signs.js?v=6",
+      "./js/sound.js": "./js/sound.js?v=6",
+      "./js/sprites.js": "./js/sprites.js?v=6",
+      "./js/state.js": "./js/state.js?v=6",
+      "./js/texts.js": "./js/texts.js?v=6",
+      "./js/tour-models.js": "./js/tour-models.js?v=6",
+      "./js/tour-path.js": "./js/tour-path.js?v=6",
+      "./js/tour.js": "./js/tour.js?v=6",
+      "./js/ui.js": "./js/ui.js?v=6",
+      "./js/walkers.js": "./js/walkers.js?v=6"
     }
   }
   </script>
@@ -174,7 +174,12 @@
   <!-- Vollbild; Inhalt und Ablauf: js/tour.js, wird erst beim Öffnen geladen -->
   <dialog id="tour-modal" class="tour" aria-label="Rundgang durch die Stadt">
     <div class="tour-view" data-tour="view"></div>
+    <div class="tour-modes" data-tour="modes" role="group" aria-label="Art des Rundgangs">
+      <button type="button" class="btn" data-tour="guided" aria-pressed="true">Geführt</button>
+      <button type="button" class="btn" data-tour="free" aria-pressed="false">Frei gehen</button>
+    </div>
     <div class="tour-bar">
+      <div class="tour-stick" data-tour="stick" role="img" aria-label="Steuerknopf: hoch und runter gehen, seitlich lenken. Am Rechner gehen auch die Pfeiltasten."><i data-tour="knob"></i></div>
       <p class="tour-text" role="status"><strong data-tour="title"></strong><span data-tour="text"></span></p>
       <button type="button" class="btn" data-tour="pause" aria-label="Pause" data-icon="pause"></button>
       <button type="button" class="btn" data-tour="close" aria-label="Rundgang schließen" data-icon="close"></button>
@@ -207,6 +212,6 @@
     mountIcons(document);
     for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
   </script>
-  <script type="module" src="./js/main.js?v=5"></script>
+  <script type="module" src="./js/main.js?v=6"></script>
 </body>
 </html>

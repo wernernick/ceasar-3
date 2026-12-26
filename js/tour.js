@@ -1,9 +1,12 @@
-// Colonia Aurelia – geführter 3D-Rundgang durch die Stadt (WebGL 2, ohne Bibliothek).
+// Colonia Aurelia – 3D-Rundgang durch die Stadt, geführt oder frei (WebGL 2, ohne Bibliothek).
 // Wird erst beim Öffnen geladen: const { openTour } = await import('./tour.js')
 //
 //   openTour(dialog, city, info)
 //       dialog  #tour-modal; wird geöffnet, beim Schließen endet der Rundgang und gibt
 //               den Grafikspeicher frei. info = analyze(city).
+//       „Frei“ übernimmt an Ort und Stelle: Steuerknopf oder Pfeiltasten/WASD gehen und
+//       lenken, Ziehen dreht den Blick. „Geführt“ setzt die Führung fort, wo sie war.
+//       Die Wahl gilt bis zum Neuladen, gespeichert wird nichts.
 //       Liest die Stadt nur. Ohne Straße oder WebGL 2 steht ein Hinweis im Fenster.
 //
 // Koordinaten: x = Karte x, z = Karte y, y nach oben, 1 = ein Feld.
@@ -11,7 +14,7 @@
 import { BUILDINGS, HOUSE_LEVELS, TERRAIN } from './config.js';
 import { createIndex } from './engine.js';
 import { setIcon } from './icons.js';
-import { planTour, createWalk, facing } from './tour-path.js';
+import { planTour, createWalk, createRoam, facing } from './tour-path.js';
 import { buildModels, groundMesh, WATER_LEVEL } from './tour-models.js';
 import { createWalkers } from './walkers.js';
 
@@ -520,10 +523,18 @@ function createScene(canvas, city, info) {
 
 // --- Bedienung ------------------------------------------------------------------------------
 
+/** Tasten beim freien Gehen: [vor, drehen]. */
+const KEYS = {
+  ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+  KeyW: [1, 0], KeyS: [-1, 0], KeyA: [0, -1], KeyD: [0, 1],
+};
+let free = false;                // zuletzt gewählte Art
+
 export function openTour(dialog, city, info) {
   if (dialog.open) return;
   const $ = (name) => dialog.querySelector(`[data-tour="${name}"]`);
-  const [holder, title, text, pause] = ['view', 'title', 'text', 'pause'].map($);
+  const [holder, title, text, pause, modes, guided, roaming, stick, knob] =
+    ['view', 'title', 'text', 'pause', 'modes', 'guided', 'free', 'stick', 'knob'].map($);
   const say = (heading, line) => {
     if (title.textContent !== heading) title.textContent = heading;
     if (text.textContent !== line) text.textContent = line;
@@ -544,12 +555,15 @@ export function openTour(dialog, city, info) {
 
   const fail = (line) => {
     cancelAnimationFrame(frame);
-    pause.hidden = true;
+    for (const el of [pause, modes, stick]) el.hidden = true;
     say('Kein Rundgang möglich', line);
   };
-  pause.hidden = false;
+  for (const el of [pause, modes, stick]) el.hidden = true;   // erst zeigen, wenn alles steht
   say('Rundgang', 'Ziehen, um dich umzusehen.');
   dialog.showModal();
+  // Sonst leuchtet gleich der Schließen-Knopf auf.
+  dialog.tabIndex = -1;
+  dialog.focus();
 
   const tour = planTour(city);
   if (!tour) {
@@ -575,6 +589,9 @@ export function openTour(dialog, city, info) {
   for (let i = 0; i < 400; i++) crowd.step(0.1);
 
   let walk = createWalk(tour);
+  let roam = null;               // gesetzt, solange man frei geht
+  const steer = { id: null, ahead: 0, turn: 0 };
+  const keys = new Set();
   let running = true;
   let time = 0;
   let last = null;
@@ -620,15 +637,25 @@ export function openTour(dialog, city, info) {
     return list;
   }
 
+  function describeBuilding(building) {
+    const def = BUILDINGS[building.type];
+    if (building.type === 'house') {
+      const { name } = HOUSE_LEVELS[building.level];
+      say(name, `Hier wohnen ${Math.floor(building.residents)} Menschen.`);
+    } else say(def.name, def.description);
+  }
+
   function describe() {
-    if (walk.stop) {
-      const { building } = walk.stop;
-      const def = BUILDINGS[building.type];
-      if (building.type === 'house') {
-        const { name } = HOUSE_LEVELS[building.level];
-        say(name, `Hier wohnen ${Math.floor(building.residents)} Menschen.`);
-      } else say(def.name, def.description);
-    } else if (walk.done) {
+    if (roam) {
+      const building = roam.facingBuilding();
+      if (roam.way === 'choice') say('Abzweig', 'Lenke nach links oder rechts.');
+      else if (roam.way === 'end') say('Ende der Straße', 'Dreh dich um oder geh rückwärts.');
+      else if (building) describeBuilding(building);
+      else say('Freier Rundgang', 'Knopf: gehen und lenken. Ziehen: umsehen.');
+      return;
+    }
+    if (walk.stop) describeBuilding(walk.stop.building);
+    else if (walk.done) {
       say('Ende des Rundgangs', 'Mit dem Pfeil beginnt er von vorn.');
     } else if (look.held || look.yaw || look.pitch) say('Rundgang', 'Der Blick kehrt gleich zum Weg zurück.');
     else say('Rundgang', running ? 'Ziehen, um dich umzusehen.' : 'Pause. Ziehen, um dich umzusehen.');
@@ -637,18 +664,53 @@ export function openTour(dialog, city, info) {
     pause.setAttribute('aria-label', { restart: 'Von vorn', pause: 'Pause', play: 'Weiter' }[name]);
   }
 
+  function stroll(dt) {
+    let { ahead, turn } = steer;
+    for (const code of keys) {
+      ahead += KEYS[code][0];
+      turn += KEYS[code][1];
+    }
+    ahead = Math.max(-1, Math.min(1, ahead));
+    turn = Math.max(-1, Math.min(1, turn));
+    const guide = !look.held && look.rest <= 0;
+    roam.step(dt, { ahead, turn, guide });
+    // Beim Gehen kehrt der Blick auf Augenhöhe zurück.
+    if (guide && ahead) look.pitch *= Math.exp(-dt * 2.5);
+  }
+
+  function release() {
+    Object.assign(steer, { id: null, ahead: 0, turn: 0 });
+    knob.style.transform = '';
+    keys.clear();
+  }
+
+  function choose(value) {
+    free = value;
+    release();
+    if (free && !roam) roam = createRoam(city, { x: walk.x, y: walk.y, yaw: walk.yaw + look.yaw });
+    if (!free) roam = null;
+    Object.assign(look, { yaw: 0, pitch: free ? look.pitch : 0, rest: 0 });
+    guided.setAttribute('aria-pressed', String(!free));
+    roaming.setAttribute('aria-pressed', String(free));
+    pause.hidden = free;
+    stick.hidden = !free;
+    modes.hidden = false;
+  }
+
   function step(now) {
     frame = requestAnimationFrame(step);
     const elapsed = last === null ? 0 : (now - last) / 1000;
     last = now;
     const dt = Math.min(0.1, elapsed);
     if (elapsed < 0.5) adapt(elapsed);
-    if (running) {
+    if (roam || running) {
       time += dt;
-      walk.step(dt);
       crowd.step(dt);
     }
-    if (!look.held) {
+    if (roam) stroll(dt);
+    else if (running) walk.step(dt);
+    if (roam) look.rest -= look.held ? 0 : dt;
+    else if (!look.held) {
       look.rest -= dt;
       if (look.rest <= 0 && running) {
         for (const key of ['yaw', 'pitch']) {
@@ -658,11 +720,12 @@ export function openTour(dialog, city, info) {
       }
     }
     describe();
-    const eye = [walk.x, EYE, walk.y];
+    const guide = roam ?? walk;
+    const eye = [guide.x, EYE, guide.y];
     // Hochkant ist viel Himmel und Pflaster im Bild: etwas höher schauen.
     const lift = canvas.height > canvas.width ? 0.1 : 0;
-    const pitch = Math.max(-1.1, Math.min(1.1, walk.pitch + lift + look.pitch));
-    scene.draw({ eye, yaw: walk.yaw + look.yaw, pitch, time, people: people(eye) });
+    const pitch = Math.max(-1.1, Math.min(1.1, guide.pitch + lift + look.pitch));
+    scene.draw({ eye, yaw: guide.yaw + look.yaw, pitch, time, people: people(eye) });
   }
 
   on(canvas, 'pointerdown', (event) => {
@@ -672,7 +735,9 @@ export function openTour(dialog, city, info) {
   });
   on(canvas, 'pointermove', (event) => {
     if (look.held?.id !== event.pointerId) return;
-    look.yaw = Math.atan2(Math.sin(look.yaw - (event.clientX - look.held.x) * 0.006), Math.cos(look.yaw - (event.clientX - look.held.x) * 0.006));
+    const by = (event.clientX - look.held.x) * 0.006;
+    if (roam) roam.yaw -= by;    // frei: Der Blick ist auch die Richtung
+    else look.yaw = Math.atan2(Math.sin(look.yaw - by), Math.cos(look.yaw - by));
     look.pitch = Math.max(-1.1, Math.min(1.1, look.pitch + (event.clientY - look.held.y) * 0.004));
     look.held.x = event.clientX;
     look.held.y = event.clientY;
@@ -684,6 +749,43 @@ export function openTour(dialog, city, info) {
       look.rest = LOOK_BACK;
     });
   }
+  // Steuerknopf: hoch und runter geht, seitlich lenkt. Er läuft neben dem Umsehen her.
+  const push = (event) => {
+    const box = stick.getBoundingClientRect();
+    const reach = box.width / 2 - 24;
+    let [dx, dy] = [event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2].map((k) => k / reach);
+    const long = Math.max(1, Math.hypot(dx, dy));
+    [dx, dy] = [dx / long, dy / long];
+    knob.style.transform = `translate(${dx * reach}px, ${dy * reach}px)`;
+    // Kleine Abweichungen zählen nicht, sonst lenkt jeder Daumen ungewollt.
+    const past = (k, dead) => (Math.abs(k) < dead ? 0 : Math.sign(k) * (Math.abs(k) - dead) / (1 - dead));
+    steer.ahead = -past(dy, 0.18);
+    steer.turn = past(dx, 0.3);
+  };
+  on(stick, 'pointerdown', (event) => {
+    if (steer.id !== null) return;
+    try { stick.setPointerCapture(event.pointerId); } catch { /* Zeiger schon weg */ }
+    steer.id = event.pointerId;
+    look.rest = 0;
+    push(event);
+  });
+  on(stick, 'pointermove', (event) => { if (steer.id === event.pointerId) push(event); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    on(stick, type, (event) => { if (steer.id === event.pointerId) release(); });
+  }
+  on(dialog, 'keydown', (event) => {
+    if (!roam || !KEYS[event.code] || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    keys.add(event.code);
+    look.rest = 0;
+  });
+  on(dialog, 'keyup', (event) => keys.delete(event.code));
+  on(window, 'blur', release);
+  on(document, 'visibilitychange', release);
+  on(guided, 'click', () => choose(false));
+  on(roaming, 'click', () => choose(true));
+  choose(free);
+
   on(pause, 'click', () => {
     if (walk.done) {
       walk = createWalk(tour);

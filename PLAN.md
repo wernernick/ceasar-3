@@ -216,6 +216,12 @@ Fertig (`tour.js`, dazu `tour-path.js` mit dem Weg und `tour-models.js` mit den 
 - Angeschlossen in `ui.js`; während des Ladens steht die Stadt schon still.
 - Ist die Darstellung zu langsam, verringert der Rundgang selbst die Auflösung.
 
+**Frei gehen (v=6, Wunsch von Nick):** Oben im Rundgang „Geführt“ oder „Frei gehen“ wählen; frei
+übernimmt man dort, wo die Führung gerade steht. Gehen kann man nur auf Straßen
+(`createRoam()` in `tour-path.js`). Steuerknopf unten links: hoch und runter geht, seitlich lenkt;
+Ziehen im Bild dreht den Blick, am Rechner gehen Pfeiltasten und WASD. Um Kurven ohne Abzweig
+geht es von selbst, an Abzweigen entscheidet der Spieler. Kein Anschluss in `ui.js` nötig.
+
 ### Zusätzliche Prüfpunkte für Thread Q
 - Spielstände des bisherigen `main` ergeben dieselbe Stadt und denselben Verlauf.
 - Ereignisse aus heißt: keine neuen Ereignisse, in jeder Kombination der Regler.

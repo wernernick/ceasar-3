@@ -5,6 +5,11 @@
 //                     sehen ist. Jedes Feld ist Straße und grenzt an das vorige.
 //   createWalk(tour)  { x, y, yaw, pitch, stop, done, step(dt) }: die Kamerafahrt.
 //                     yaw 0 = Richtung +x, π/2 = Richtung +y. stop: Halt oder null.
+//   createRoam(city, { x, y, yaw })  { x, y, yaw, pitch, way, step(dt, input) }: frei gehen,
+//                     nur auf Straßen. input = { ahead, turn, guide }: ahead und turn von
+//                     −1 bis 1, guide = der Straße folgen, solange niemand lenkt.
+//                     way: null | 'choice' (links oder rechts) | 'end' (Sackgasse).
+//                     facingBuilding(): Gebäude in Blickrichtung oder null.
 
 import { BUILDINGS } from './config.js';
 import { createIndex } from './engine.js';
@@ -19,6 +24,9 @@ const HEIGHT = { forum: 0.7, temple: 1.2, theatre: 0.8, baths: 1, harbour: 0.7, 
 const SPEED = 1.15;              // Felder je Sekunde
 const PAUSE = 3.4;               // Sekunden je Halt
 const TURN = 1.9;                // höchste Drehung in rad/s
+const STROLL = 1.7;              // Felder je Sekunde beim freien Gehen
+const ELBOW = 0.2;               // Abstand zum Straßenrand
+const SIGHT = 3.2;               // so weit weg wird ein Gebäude noch benannt
 
 /** Alle Felder einer Straße mit ihrem Vorgänger, von from aus gesucht. */
 function search(road, size, from) {
@@ -228,4 +236,64 @@ export function createWalk({ cells, stops }) {
     },
   };
   return walk;
+}
+
+export function createRoam(city, { x, y, yaw }) {
+  const { size } = city.map;
+  const index = createIndex(city);
+  const thing = (cx, cy) => (cx >= 0 && cy >= 0 && cx < size && cy < size ? index[cy * size + cx] : null);
+  const road = (cx, cy) => thing(cx, cy)?.type === 'road';
+  /** Passt man hier hin, ohne den Straßenrand zu berühren? */
+  const fits = (px, py) => [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+    .every(([u, v]) => road(Math.floor(px + u * ELBOW), Math.floor(py + v * ELBOW)));
+
+  let speed = 0;
+  const roam = {
+    x, y, yaw, pitch: 0.04, way: null,
+    step(dt, { ahead, turn, guide }) {
+      const [cx, cy] = [Math.floor(roam.x), Math.floor(roam.y)];
+      const nearest = Math.round(roam.yaw / (Math.PI / 2));
+      const side = (k) => SIDES[(((nearest + k) % 4) + 4) % 4];
+      const open = (k) => road(cx + side(k)[0], cy + side(k)[1]);
+      roam.way = null;
+      let rate = turn * TURN;
+      let wantedSpeed = ahead * STROLL;
+      if (!open(0) && ahead > 0) {
+        if (open(1) && open(-1)) roam.way = 'choice';
+        else if (!open(1) && !open(-1)) roam.way = 'end';
+      }
+      if (guide && ahead > 0 && !turn) {
+        // Geradeaus der Straße nach; um eine Kurve ohne Abzweig geht es von selbst.
+        const bend = open(0) ? 0 : Number(open(1)) - Number(open(-1));
+        const off = wrap((nearest + bend) * (Math.PI / 2) - roam.yaw);
+        rate = Math.sign(off) * Math.min(TURN, Math.abs(off) * 3);
+        if (bend) wantedSpeed *= Math.max(0.25, 1 - Math.abs(off) / 1.6);
+        else {
+          // Sanft zur Straßenmitte, sonst schleift man an den Häusern entlang.
+          const pull = Math.min(1, dt * 1.2);
+          const [nx, ny] = side(0)[0] ? [roam.x, roam.y + (cy + 0.5 - roam.y) * pull] : [roam.x + (cx + 0.5 - roam.x) * pull, roam.y];
+          if (fits(nx, ny)) [roam.x, roam.y] = [nx, ny];
+        }
+      }
+      roam.yaw = wrap(roam.yaw + rate * dt);
+      speed += (wantedSpeed - speed) * Math.min(1, dt * 7);
+      if (Math.abs(speed) < 0.01) speed = 0;
+      // Achsen getrennt und in kleinen Schritten: Am Rand gleitet man entlang.
+      const parts = Math.max(1, Math.ceil(Math.abs(speed) * dt / 0.05));
+      for (let i = 0; i < parts; i++) {
+        const nx = roam.x + Math.cos(roam.yaw) * speed * dt / parts;
+        if (fits(nx, roam.y)) roam.x = nx;
+        const ny = roam.y + Math.sin(roam.yaw) * speed * dt / parts;
+        if (fits(roam.x, ny)) roam.y = ny;
+      }
+    },
+    facingBuilding() {
+      for (let far = 0.2; far < SIGHT; far += 0.1) {
+        const b = thing(Math.floor(roam.x + Math.cos(roam.yaw) * far), Math.floor(roam.y + Math.sin(roam.yaw) * far));
+        if (b && b.type !== 'road') return b;
+      }
+      return null;
+    },
+  };
+  return roam;
 }
