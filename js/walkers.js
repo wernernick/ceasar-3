@@ -10,7 +10,8 @@
 import { BUILDINGS } from './config.js';
 import { createIndex } from './engine.js';
 
-const MAX_WALKERS = 60;
+const MAX_WALKERS = 120;
+const MAX_WORKERS = 50;          // Rest bleibt für die Spaziergänger
 const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const SPEED = { citizen: 0.7, carrier: 0.85, service: 0.6, farmer: 0.25 };
 
@@ -73,8 +74,8 @@ export function createWalkers(random = Math.random) {
     const [x, y] = path[0];
     return {
       job, kind, x, y, dx: 1, dy: 0, path, at: 0, t: 0, load: null,
-      speed: SPEED[extra?.speed ?? kind] ?? SPEED.service,
       steps: 0, phase: random() * 6, ...extra,
+      speed: SPEED[kind] ?? SPEED.service,
     };
   }
 
@@ -89,28 +90,41 @@ export function createWalkers(random = Math.random) {
       for (const b of byType(fromType).filter(busy)) {
         const path = route(doors(b), targets);
         if (path && path.length > 1) {
-          jobs.push({ id: `c${b.id}`, make: (id) => walker(id, 'carrier', path, { load }) });
+          jobs.push({ id: `c${b.id}`, kind: load + fromType, make: (id) => walker(id, 'carrier', path, { load }) });
         }
       }
     }
     for (const [type, kind] of Object.entries(SERVICES)) {
       for (const b of byType(type).filter(busy)) {
         const start = doors(b);
-        if (start.length) jobs.push({ id: `s${b.id}`, make: (id) => walker(id, kind, [pick(start)], { wander: 14, speed: 'service' }) });
+        if (start.length) jobs.push({ id: `s${b.id}`, kind, make: (id) => walker(id, kind, [pick(start)], { wander: 14 }) });
       }
     }
     for (const b of byType('farm').filter(busy)) {
       for (let i = 0; i < 2; i++) {
         jobs.push({
           id: `f${b.id}.${i}`,
+          kind: 'farmer',
           make: (id) => walker(id, 'farmer', [[b.x + 0.2, b.y + 0.35 + i * 0.7], [b.x + 1.1, b.y + 0.35 + i * 0.7]], { loop: true }),
         });
       }
     }
+    // Arbeitende deckeln, dabei reihum aus jeder Art nehmen.
+    const groups = new Map();
+    for (const job of jobs) {
+      const type = job.id[0] + job.kind;
+      if (!groups.has(type)) groups.set(type, []);
+      groups.get(type).push(job);
+    }
+    const mixed = [];
+    while (mixed.length < MAX_WORKERS && [...groups.values()].some((g) => g.length)) {
+      for (const g of groups.values()) if (g.length && mixed.length < MAX_WORKERS) mixed.push(g.shift());
+    }
+    jobs = mixed;
     // Spaziergänger: je acht Einwohner einer, verteilt auf die bewohnten Häuser.
     const homes = byType('house').filter((h) => h.residents > 0 && doors(h).length);
     const people = homes.reduce((n, h) => n + h.residents, 0);
-    const count = homes.length ? Math.min(Math.ceil(people / 8), MAX_WALKERS - Math.min(jobs.length, 40)) : 0;
+    const count = homes.length ? Math.min(Math.ceil(people / 8), MAX_WALKERS - jobs.length) : 0;
     for (let i = 0; i < count; i++) {
       jobs.push({
         id: `p${i}`,
@@ -118,7 +132,6 @@ export function createWalkers(random = Math.random) {
           { wander: 8 + Math.floor(random() * 16), tone: i % 5 }),
       });
     }
-    jobs = jobs.slice(0, MAX_WALKERS);
   }
 
   function sync(city, info) {
@@ -162,7 +175,7 @@ export function createWalkers(random = Math.random) {
         const job = missing[Math.floor(random() * missing.length)];
         list.push(job.make(job.id));
       }
-      wait = list.length < 12 ? 0.08 : 0.5;
+      wait = missing.length > 5 ? 0.1 : 0.5;
     }
     for (let i = list.length - 1; i >= 0; i--) {
       const w = list[i];

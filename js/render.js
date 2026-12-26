@@ -29,10 +29,12 @@ import * as art from './sprites.js';
 
 export const MIN_TILE = 30;          // Kachelbreite in CSS-Pixeln
 export const MAX_TILE = 150;
-export const START_TILE = 72;
-const SIZE_PER_TILE = 0.65;          // cellSize = Kachelbreite × Faktor
+export const START_TILE = 88;        // 88×44 px: sicheres Tippziel
+const SIZE_PER_TILE = 0.5;           // cellSize = Kachelhöhe
 const TOP = 100;                     // Platz über der Kachel (Einheiten)
 const PAD = 14;
+const FLOOR_TOP = 6;                 // Boden und Straßen ragen kaum nach oben
+const MARGIN = 160;                  // Rand der Bodenebene zum Verschieben, CSS-Pixel
 const TAU = Math.PI * 2;
 const LIVELY = new Set(['pottery', 'temple', 'forum', 'well']);
 
@@ -129,6 +131,7 @@ export function createRenderer(canvas) {
   // Boden und Straßen ändern sich selten: als eine fertige Ebene zwischenspeichern.
   const floor = document.createElement('canvas');
   let floorKey = '';
+  let floorOrigin = [0, 0];                        // Kartenecke beim Zeichnen der Ebene
 
   function clampCamera() {
     cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile));
@@ -169,16 +172,17 @@ export function createRenderer(canvas) {
     cam.y = mean('y');
     crowd.clear();
     shown = null;
+    floorKey = '';
     resize();
     clampCamera();
   }
 
   /** Bild einer Grafik in der aktuellen Zoomstufe, aus dem Zwischenspeicher. */
-  function sprite(key, span, paint, soft = false) {
+  function sprite(key, span, paint, soft = false, top = TOP) {
     let image = cache.get(key);
     if (!image) {
       const w = span * 100 + PAD * 2;
-      const h = span * 50 + TOP + PAD;
+      const h = span * 50 + top + PAD;
       const blank = () => {
         const el = document.createElement('canvas');
         el.width = Math.ceil(w * cacheScale);
@@ -188,7 +192,7 @@ export function createRenderer(canvas) {
       image = blank();
       const g = image.getContext('2d');
       g.scale(image.width / w, image.height / h);
-      g.translate(w / 2, TOP);
+      g.translate(w / 2, top);
       paint(g);
       if (soft) {
         // Weicher Schlagschatten nach rechts unten; wird nur einmal berechnet.
@@ -201,6 +205,7 @@ export function createRenderer(canvas) {
         s.shadowOffsetY = 3 * cacheScale;
         s.drawImage(flat, 0, 0);
       }
+      image.top = top;
       cache.set(key, image);
     }
     return image;
@@ -211,8 +216,8 @@ export function createRenderer(canvas) {
     const k = cam.tile / 100 * ratio;
     const [px, py] = screen(x, y);
     const w = (span * 100 + PAD * 2) * k;
-    const h = (span * 50 + TOP + PAD) * k;
-    to.drawImage(image, px * ratio - w / 2 - grow, py * ratio - TOP * k - grow / 2, w + grow * 2, h + grow);
+    const h = (span * 50 + image.top + PAD) * k;
+    to.drawImage(image, px * ratio - w / 2 - grow, py * ratio - image.top * k - grow / 2, w + grow * 2, h + grow);
   }
 
   /** Zeichenkoordinaten in Feldeinheiten ab Feld x,y. */
@@ -264,31 +269,41 @@ export function createRenderer(canvas) {
     const half = cam.tile / 2;
     const id = (x, y) => (inside(x, y) ? TERRAIN[terrain[y * size + x]].id : null);
     const isRoad = (x, y) => inside(x, y) && index[y * size + x]?.type === 'road';
-    const seen = (x, y, span = 1) => {
+    const seen = (x, y, span = 1, margin = 0) => {
       const [px, py] = screen(x, y);
-      return px + span * half > -20 && px - span * half < width + 20
-        && py + span * half > -10 && py - TOP / 100 * cam.tile < height + 10;
+      return px + span * half > -20 - margin && px - span * half < width + 20 + margin
+        && py + span * half > -10 - margin && py - TOP / 100 * cam.tile < height + 10 + margin;
     };
+    const variantAt = (x, y) => Math.floor(art.noise(x, y) * 4);
 
-    // 1. Boden und Straßen: flach, daher Reihe für Reihe in die Bodenebene.
-    const key = [canvas.width, canvas.height, cam.x, cam.y, cam.tile, city.levelId, city.nextId,
+    // 1. Boden und Straßen: flach, daher als Ebene mit Rand gezeichnet. Beim
+    // Verschieben wird sie nur versetzt und erst neu gemalt, wenn der Rand endet.
+    const edge = Math.round(MARGIN * ratio);
+    const key = [canvas.width, canvas.height, cam.tile, city.levelId, city.nextId,
       city.buildings.length, terrain].join();
-    const paintFloor = key !== floorKey;
-    const g2 = floor.getContext('2d');
-    if (paintFloor) {
+    let shiftX = Math.round((originX() - floorOrigin[0]) * ratio);
+    let shiftY = Math.round((originY() - floorOrigin[1]) * ratio);
+    if (key !== floorKey || Math.abs(shiftX) > edge || Math.abs(shiftY) > edge) {
       floorKey = key;
-      floor.width = canvas.width;
-      floor.height = canvas.height;
+      floorOrigin = [originX(), originY()];
+      shiftX = 0;
+      shiftY = 0;
+      const w = canvas.width + edge * 2;
+      const h = canvas.height + edge * 2;
+      if (floor.width !== w || floor.height !== h) {
+        floor.width = w;
+        floor.height = h;
+      }
+      const g2 = floor.getContext('2d');
+      g2.setTransform(1, 0, 0, 1, 0, 0);
       g2.fillStyle = '#33402a';
-      g2.fillRect(0, 0, floor.width, floor.height);
-    }
-    const things = [];                  // alles mit Höhe: nach Tiefe sortiert
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (!seen(x, y)) continue;
-        const kind = id(x, y);
-        const variant = Math.floor(art.noise(x, y) * 4);
-        if (paintFloor) {
+      g2.fillRect(0, 0, w, h);
+      g2.translate(edge, edge);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (!seen(x, y, 1, MARGIN)) continue;
+          const kind = id(x, y);
+          const variant = variantAt(x, y);
           let shore = 0;
           if (kind === 'water') {
             [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], i) => {
@@ -296,30 +311,38 @@ export function createRenderer(canvas) {
               if (other !== null && other !== 'water') shore |= 1 << i;
             });
           }
-          stamp(sprite(`g${kind}${variant}.${shore}`, 1, (g) => art.ground(g, kind, variant, shore)), x, y, 1, 0.7, g2);
+          stamp(sprite(`g${kind}${variant}.${shore}`, 1, (g) => art.ground(g, kind, variant, shore), false, FLOOR_TOP),
+            x, y, 1, 0.7, g2);
           if (isRoad(x, y)) {
             const links = (isRoad(x, y - 1) ? 1 : 0) | (isRoad(x + 1, y) ? 2 : 0)
               | (isRoad(x, y + 1) ? 4 : 0) | (isRoad(x - 1, y) ? 8 : 0);
-            stamp(sprite(`road${links}`, 1, (g) => art.road(g, links)), x, y, 1, 0, g2);
+            stamp(sprite(`road${links}`, 1, (g) => art.road(g, links), false, FLOOR_TOP), x, y, 1, 0, g2);
           }
-        }
-        if (!index[y * size + x] && (kind === 'trees' || kind === 'rock')) {
-          things.push({
-            depth: x + y + 1,
-            paint: () => stamp(sprite(`${kind}${variant}`, 1, (g) => {
-              if (kind === 'rock') art.rock(g, variant + 2);
-              else {
-                art.tree(g, 0.3, 0.3, variant % 3, 1);
-                art.tree(g, 0.72, 0.4, (variant + 1) % 3, 0.9);
-                art.tree(g, 0.45, 0.76, variant % 2 ? 0 : 2, 1.05);
-              }
-            }, true), x, y, 1),
-          });
         }
       }
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(floor, 0, 0);
+    c.drawImage(floor, shiftX - edge, shiftY - edge);
+
+    const things = [];                  // alles mit Höhe: nach Tiefe sortiert
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const kind = id(x, y);
+        if ((kind !== 'trees' && kind !== 'rock') || index[y * size + x] || !seen(x, y)) continue;
+        const variant = variantAt(x, y);
+        things.push({
+          depth: x + y + 1,
+          paint: () => stamp(sprite(`${kind}${variant}`, 1, (g) => {
+            if (kind === 'rock') art.rock(g, variant + 2);
+            else {
+              art.tree(g, 0.3, 0.3, variant % 3, 1);
+              art.tree(g, 0.72, 0.4, (variant + 1) % 3, 0.9);
+              art.tree(g, 0.45, 0.76, variant % 2 ? 0 : 2, 1.05);
+            }
+          }, true), x, y, 1),
+        });
+      }
+    }
 
     if (coverage) {
       const x0 = Math.max(0, coverage.x0);
