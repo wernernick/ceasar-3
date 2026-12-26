@@ -97,8 +97,8 @@ Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
   `settlersPerMonth`, `appetite` auf den Verbrauch, `taxes` und `upkeep` als Faktor.
   Mit Standardwerten muss exakt das bisherige Ergebnis herauskommen.
 - Dienste `bath` und `culture` wirken wie `faith`.
-- Hafen: monatlich nach `city.trade` und `TRADE` kaufen und verkaufen, auch auf Kredit
-  nie; Einnahmen und Ausgaben in `analyze()` und im Monatsbericht getrennt ausweisen.
+- Hafen: monatlich nach `city.trade` und `TRADE` kaufen und verkaufen, gekauft wird nur
+  mit vorhandenem Geld. Einnahmen und Ausgaben in `analyze()` und im Bericht ausweisen.
 - Ereignisse nach `EVENT_PACE` auslosen, Wirkung nach `EVENTS`. Zufall nur aus
   `city.seed` und dem Monat, damit Speichern und Laden denselben Verlauf ergibt. Bei
   `events: 'off'` startet nichts Neues, Laufendes endet normal; `nextEvent` beim
