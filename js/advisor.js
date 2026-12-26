@@ -186,6 +186,11 @@ export function advice(city, info, level) {
 
   const water = service('water');
   if (water) return water;
+  const importing = city.trade?.pottery === 'buy' && count('harbour') > 0
+    && (info.trade.amounts.pottery > 0 || potteryNeed() > monthly('pottery'));
+  if (importing && !canImportPottery(potteryNeed(), DEBT_MONTHS)) {
+    return say('stop-pottery', 'Das Geschirr aus dem Ausland leert die Kasse. Stelle im Hafen den Einkauf ab.', { building: port().id });
+  }
   if (city.money + DEBT_MONTHS * net < 0) {
     if (untaxed.length > 0 && city.money >= BUILDINGS.forum.cost) {
       const next = staffed('forum', 'Die Kasse leert sich. Ein Forum zieht Steuern ein.', untaxed[0]);
@@ -373,21 +378,36 @@ export function advice(city, info, level) {
   function supplyGoods() {
     const house = lacking('goods');
     if (!house) return null;
-    const need = houses.filter((b) => b.level >= 3).reduce((sum, b) => sum + b.residents, 0)
-      * RULES.potteryPerResident * (city.settings?.appetite ?? SETTINGS.appetite.default);
     if (city.stock.pottery - info.consumption.pottery >= house.residents * RULES.potteryPerResident * 1.5) {
       return anotherMarket('goods');
     }
     if (city.trade?.pottery === 'buy' && count('harbour') > 0 && info.trade.amounts.pottery > 0) return null;
-    return moreGoods(need, 'Villen verlangen Geschirr.');
+    return moreGoods(potteryNeed(), 'Villen verlangen Geschirr.');
+  }
+
+  function potteryNeed() {
+    return houses.filter((b) => b.level >= 3).reduce((sum, b) => sum + b.residents, 0)
+      * RULES.potteryPerResident * (city.settings?.appetite ?? SETTINGS.appetite.default);
+  }
+
+  function monthly(type) {
+    return count(type) * PRODUCTION[type].amount / PRODUCTION[type].months;
+  }
+
+  /** Reicht die Kasse so viele Monate, wenn alles fehlende Geschirr gekauft wird? */
+  function canImportPottery(need, months) {
+    const { buy } = TRADE.prices.pottery;
+    const already = Math.max(0, info.trade.amounts.pottery ?? 0) * buy;
+    const bill = Math.max(0, need - monthly('pottery')) * buy;
+    return city.money + months * (net + already - bill) >= 0;
   }
 
   function moreGoods(need, reason) {
-    const monthly = (type) => count(type) * PRODUCTION[type].amount / PRODUCTION[type].months;
     const morePits = count('claypit') === 0 || (monthly('claypit') < need && count('claypit') <= count('pottery'));
     if (morePits && !hasSpot('claypit')) {
       if (count('harbour') === 0) return hasSpot('harbour') ? staffed('harbour', `${reason} Ein Hafen kann es einkaufen.`) : null;
       if (city.trade.pottery !== 'none') return null;   // kauft schon ein oder verkauft für ein Handelsziel
+      if (!canImportPottery(need, 12)) return null;
       return say('buy-pottery', `${reason} Stelle im Hafen Geschirr auf Einkauf.`, { building: port().id });
     }
     if (morePits) {
