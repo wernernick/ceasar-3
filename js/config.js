@@ -1,5 +1,5 @@
 // Colonia Aurelia – Definitionen und Grundwerte.
-// Nur Daten: kein DOM, keine Imports. Die Zahlen sind erste Schätzungen.
+// Nur Daten: kein DOM, keine Imports. Werte mit simulierten Partien abgestimmt.
 
 /** Gelände: ein Zeichen je Feld in city.map.terrain (zeilenweise). */
 export const TERRAIN = Object.freeze({
@@ -19,7 +19,7 @@ export const ECONOMY = Object.freeze({
 });
 
 export const TIME = Object.freeze({
-  secondsPerMonth: 8,        // bei Tempo 1
+  secondsPerMonth: 10,        // bei Tempo 1
   speeds: Object.freeze([0, 1, 3]),
 });
 
@@ -34,16 +34,16 @@ const building = (def) => Object.freeze({
 
 export const BUILDINGS = Object.freeze({
   road:    building({ name: 'Straße',     description: 'Verbindet Gebäude.', cost: 4, road: false }),
-  house:   building({ name: 'Wohnplatz',  description: 'Hier siedeln Bürger.', cost: 10 }),
-  well:    building({ name: 'Brunnen',    description: 'Wasser für Häuser in der Nähe.', cost: 30, upkeep: 1, road: false, service: 'water', radius: 3 }),
-  farm:    building({ name: 'Weizenhof',  description: 'Erntet Getreide auf Ackerland.', cost: 80, size: 2, workers: 8, upkeep: 2, on: Object.freeze(['fertile']) }),
-  granary: building({ name: 'Speicher',   description: 'Lagert Getreide.', cost: 100, size: 2, workers: 4, upkeep: 2 }),
-  market:  building({ name: 'Markt',      description: 'Verteilt Nahrung und Waren.', cost: 60, workers: 5, upkeep: 2, service: 'food', radius: 6 }),
-  temple:  building({ name: 'Tempel',     description: 'Beistand der Götter.', cost: 150, size: 2, workers: 4, upkeep: 4, service: 'faith', radius: 7 }),
-  claypit: building({ name: 'Tongrube',   description: 'Gräbt Ton am Wasser.', cost: 70, workers: 6, upkeep: 2, nextTo: 'water' }),
-  pottery: building({ name: 'Töpferei',   description: 'Macht aus Ton Geschirr.', cost: 90, workers: 6, upkeep: 2 }),
-  forum:   building({ name: 'Forum',      description: 'Zieht Steuern im Umkreis ein.', cost: 120, size: 2, workers: 6, upkeep: 3, service: 'tax', radius: 8 }),
-  garden:  building({ name: 'Garten',     description: 'Verschönert die Nachbarschaft.', cost: 15, road: false, service: 'beauty', radius: 2 }),
+  house:   building({ name: 'Wohnplatz',  description: 'Hier siedeln Bürger.', cost: 15 }),
+  well:    building({ name: 'Brunnen',    description: 'Wasser für Häuser in der Nähe.', cost: 40, upkeep: 1, road: false, service: 'water', radius: 3 }),
+  farm:    building({ name: 'Weizenhof',  description: 'Erntet Getreide auf Ackerland.', cost: 150, size: 2, workers: 8, upkeep: 4, on: Object.freeze(['fertile']) }),
+  granary: building({ name: 'Speicher',   description: 'Lagert Getreide.', cost: 160, size: 2, workers: 4, upkeep: 3 }),
+  market:  building({ name: 'Markt',      description: 'Verteilt Nahrung und Waren.', cost: 120, workers: 5, upkeep: 4, service: 'food', radius: 6 }),
+  temple:  building({ name: 'Tempel',     description: 'Beistand der Götter.', cost: 300, size: 2, workers: 4, upkeep: 8, service: 'faith', radius: 7 }),
+  claypit: building({ name: 'Tongrube',   description: 'Gräbt Ton am Wasser.', cost: 140, workers: 6, upkeep: 3, nextTo: 'water' }),
+  pottery: building({ name: 'Töpferei',   description: 'Macht aus Ton Geschirr.', cost: 180, workers: 6, upkeep: 3 }),
+  forum:   building({ name: 'Forum',      description: 'Zieht Steuern im Umkreis ein.', cost: 200, size: 2, workers: 6, upkeep: 6, service: 'tax', radius: 8 }),
+  garden:  building({ name: 'Garten',     description: 'Verschönert die Nachbarschaft.', cost: 25, road: false, service: 'beauty', radius: 2 }),
 });
 
 /**
@@ -52,10 +52,10 @@ export const BUILDINGS = Object.freeze({
  */
 export const HOUSE_LEVELS = Object.freeze([
   Object.freeze({ name: 'Zelt',     capacity: 5,  tax: 0.1, needs: Object.freeze([]) }),
-  Object.freeze({ name: 'Hütte',    capacity: 10, tax: 0.2, needs: Object.freeze(['water']) }),
-  Object.freeze({ name: 'Haus',     capacity: 18, tax: 0.3, needs: Object.freeze(['water', 'food']) }),
-  Object.freeze({ name: 'Stadthaus', capacity: 26, tax: 0.45, needs: Object.freeze(['water', 'food', 'faith']) }),
-  Object.freeze({ name: 'Villa',    capacity: 32, tax: 0.7, needs: Object.freeze(['water', 'food', 'faith', 'goods', 'beauty']) }),
+  Object.freeze({ name: 'Hütte',    capacity: 10, tax: 0.15, needs: Object.freeze(['water']) }),
+  Object.freeze({ name: 'Haus',     capacity: 18, tax: 0.2, needs: Object.freeze(['water', 'food']) }),
+  Object.freeze({ name: 'Stadthaus', capacity: 26, tax: 0.3, needs: Object.freeze(['water', 'food', 'faith']) }),
+  Object.freeze({ name: 'Villa',    capacity: 32, tax: 0.4, needs: Object.freeze(['water', 'food', 'faith', 'goods', 'beauty']) }),
 ]);
 
 /** Gemeinsame Lagerbestände der Stadt. */
@@ -70,16 +70,16 @@ export const GOODS = Object.freeze({
  * `input`, sobald er fertig ist. Fehlt Material oder Lagerplatz, wartet er.
  */
 export const PRODUCTION = Object.freeze({
-  farm:    Object.freeze({ months: 3, output: 'grain', amount: 36 }),
-  claypit: Object.freeze({ months: 1, output: 'clay', amount: 4 }),
-  pottery: Object.freeze({ months: 1, input: 'clay', inputAmount: 4, output: 'pottery', amount: 4 }),
+  farm:    Object.freeze({ months: 3, output: 'grain', amount: 48 }),
+  claypit: Object.freeze({ months: 1, output: 'clay', amount: 10 }),
+  pottery: Object.freeze({ months: 1, input: 'clay', inputAmount: 10, output: 'pottery', amount: 10 }),
 });
 
 /** Regeln der Simulation (engine.js). */
 export const RULES = Object.freeze({
   workforceShare: 0.5,       // Anteil der Einwohner, der arbeitet
   minStaff: 0.5,             // ab diesem Anteil besetzt wirken Dienste und Speicher
-  settlersPerMonth: 3,       // Zuzug je Haus
+  settlersPerMonth: 1,       // Zuzug je Haus
   leaversPerMonth: 3,        // Wegzug je Haus ohne Straßenanschluss
   graceMonths: 2,            // so lange hält ein Haus Mangel aus, bevor es absteigt
   grainPerResident: 0.2,     // je Monat, nur Häuser, die Nahrung brauchen
