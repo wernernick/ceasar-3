@@ -41,6 +41,21 @@ function trace(prev, to) {
   return path;
 }
 
+/** Die Schauseite eines Gebäudes: die Seite, an der die meisten Felder `wanted(x, y)` erfüllen. */
+export function facing(b, wanted) {
+  const span = BUILDINGS[b.type].size;
+  const sides = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dy]) => {
+    let hits = 0;
+    for (let i = 0; i < span; i++) {
+      const x = dx ? b.x + (dx > 0 ? span : -1) : b.x + i;
+      const y = dy ? b.y + (dy > 0 ? span : -1) : b.y + i;
+      if (wanted(x, y)) hits += 1;
+    }
+    return { dir: [dx, dy], hits };
+  });
+  return sides.reduce((a, c) => (c.hits > a.hits ? c : a));
+}
+
 export function planTour(city) {
   const { size, terrain } = city.map;
   const index = createIndex(city);
@@ -56,6 +71,15 @@ export function planTour(city) {
       }
     }
     return found;
+  };
+
+  /** Liegt das Feld vor der Schauseite? Von hinten sind viele Gebäude nur eine Wand. */
+  const roadAt = (x, y) => x >= 0 && y >= 0 && x < size && y < size && road(y * size + x);
+  const inFront = (cell, b) => {
+    if (b.type === 'harbour') return true;       // zeigt zum Wasser
+    const half = BUILDINGS[b.type].size / 2;
+    const [dx, dy] = facing(b, roadAt).dir;
+    return (cell % size + 0.5 - b.x - half) * dx + (Math.floor(cell / size) + 0.5 - b.y - half) * dy > half;
   };
 
   // Das Straßennetz, an dem am meisten steht.
@@ -90,8 +114,9 @@ export function planTour(city) {
     const prev = search(road, size, path.at(-1));
     let best = null;
     for (const b of sights) {
-      for (const cell of doors(b)) {
-        if (!prev.has(cell)) continue;
+      const reached = doors(b).filter((cell) => prev.has(cell));
+      const front = reached.filter((cell) => inFront(cell, b));
+      for (const cell of front.length ? front : reached) {
         const leg = trace(prev, cell);
         if (!best || leg.length < best.leg.length) best = { b, leg };
       }
@@ -122,7 +147,7 @@ export function planTour(city) {
       if (clear) open += 1;
     }
     const middle = Math.hypot(b.x + span / 2 - ox, b.y + span / 2 - oy);
-    return open / 5 - Math.abs(middle - 1.4 - span * 0.7) * 0.13;
+    return open / 5 - Math.abs(middle - 1.4 - span * 0.7) * 0.13 - (inFront(cell, b) ? 0 : 1);
   };
   let earliest = 0;
   for (const stop of stops) {
@@ -185,7 +210,7 @@ export function createWalk({ cells, stops }) {
         const dx = building.x + span / 2 - walk.x;
         const dy = building.y + span / 2 - walk.y;
         wantedYaw = Math.atan2(dy, dx);
-        wantedPitch = Math.atan2((HEIGHT[building.type] ?? 0.7) * 0.5 - 0.3, Math.hypot(dx, dy)) + 0.05;
+        wantedPitch = Math.atan2((building.level > 3 ? 1.2 : HEIGHT[building.type] ?? 0.7) * 0.5 - 0.3, Math.hypot(dx, dy)) + 0.05;
         wantedSpeed = 0;
       } else if (at >= cells.length) {
         walk.done = true;

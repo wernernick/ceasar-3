@@ -11,7 +11,7 @@
 import { BUILDINGS, HOUSE_LEVELS, TERRAIN } from './config.js';
 import { createIndex } from './engine.js';
 import { setIcon } from './icons.js';
-import { planTour, createWalk } from './tour-path.js';
+import { planTour, createWalk, facing } from './tour-path.js';
 import { buildModels, groundMesh, WATER_LEVEL } from './tour-models.js';
 import { createWalkers } from './walkers.js';
 
@@ -339,16 +339,7 @@ function placeCity(city, info) {
     const span = BUILDINGS[b.type].size;
     // Die Schauseite zeigt zur Straße, am Hafen zum Wasser.
     const wanted = b.type === 'harbour' ? isWater : isRoad;
-    const sides = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([dx, dy]) => {
-      let hits = 0;
-      for (let i = 0; i < span; i++) {
-        const x = dx ? b.x + (dx > 0 ? span : -1) : b.x + i;
-        const y = dy ? b.y + (dy > 0 ? span : -1) : b.y + i;
-        if (wanted(x, y)) hits += 1;
-      }
-      return { dir: [dx, dy], hits };
-    });
-    const { dir, hits } = sides.reduce((a, c) => (c.hits > a.hits ? c : a));
+    const { dir, hits } = facing(b, wanted);
     const [cx, cy] = [b.x + span / 2, b.y + span / 2];
     let model = b.type;
     if (b.type === 'house') model = b.level === 0 && b.residents <= 0 ? 'plot' : `house${b.level}`;
