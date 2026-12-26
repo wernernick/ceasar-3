@@ -1,324 +1,79 @@
-// Colonia Aurelia – Kartenzeichnung auf <canvas>, alle Grafiken selbst gezeichnet.
-// Kein Spielzustand wird verändert. Gezeichnet wird nur auf Anforderung.
+// Colonia Aurelia – isometrische Karte auf <canvas>. Kein Spielzustand wird
+// verändert. Grafiken (sprites.js) werden je Zoomstufe einmal gezeichnet und
+// dann nur noch kopiert, damit es auf dem Handy flüssig bleibt.
 //
 // Nutzung
 //   const view = createRenderer(canvas)
 //   view.resize()                     nach Größenänderung der Zeichenfläche
 //   view.setCity(city)                beim Öffnen einer Mission: Kamera setzen
+//   view.tick(dt)                     je Frame, dt in Spielsekunden (0 = Pause);
+//                                     true = Figuren haben sich bewegt, neu zeichnen
 //   view.draw(city, { info, selected, ghost, coverage })
-//       info      analyze(city): Warnzeichen an Gebäuden
+//       info      analyze(city): Warnzeichen und Figuren
 //       selected  Gebäude {type, x, y} mit Rahmen
 //       ghost     {type, x, y, ok}: Vorschau beim Bauen (ok=false: rot)
 //       coverage  coverageRect(...): eingefärbter Wirkungsbereich
-//   view.cellAt(clientX, clientY)     {x, y} oder null außerhalb der Karte
+//   view.cellAt(clientX, clientY)     Bodenfeld {x, y} oder null
+//   view.pick(clientX, clientY)       wie cellAt, trifft aber auch Dächer und Wände
 //   view.panBy(dx, dy)                Verschieben in CSS-Pixeln
 //   view.zoomAt(factor, clientX, clientY)
 //   view.centerOn(x, y)
+//   view.cellSize                     Maß für die Tippgenauigkeit in CSS-Pixeln
 //   paintIcon(canvas, type)           Gebäude, 'demolish' oder 'look' als Knopf-Bild
 // Nach panBy/zoomAt/centerOn/resize selbst draw() aufrufen.
 
 import { BUILDINGS, TERRAIN } from './config.js';
 import { createIndex } from './engine.js';
+import { createWalkers } from './walkers.js';
+import * as art from './sprites.js';
 
-const U = 100;                       // Zeicheneinheiten je Feld
-export const MIN_CELL = 14;
-export const MAX_CELL = 88;
-export const START_CELL = 44;        // Tippziel beim Öffnen
-
+export const MIN_TILE = 30;          // Kachelbreite in CSS-Pixeln
+export const MAX_TILE = 150;
+export const START_TILE = 72;
+const SIZE_PER_TILE = 0.65;          // cellSize = Kachelbreite × Faktor
+const TOP = 100;                     // Platz über der Kachel (Einheiten)
+const PAD = 14;
 const TAU = Math.PI * 2;
+const LIVELY = new Set(['pottery', 'temple', 'forum', 'well']);
 
-// --- Grundformen -------------------------------------------------------------
-
-function rect(c, x, y, w, h, fill, r = 0) {
-  c.fillStyle = fill;
-  c.beginPath();
-  if (r && c.roundRect) c.roundRect(x, y, w, h, r);
-  else c.rect(x, y, w, h);
-  c.fill();
-}
-function disc(c, x, y, r, fill) {
-  c.fillStyle = fill;
-  c.beginPath();
-  c.arc(x, y, r, 0, TAU);
-  c.fill();
-}
-function poly(c, points, fill) {
-  c.fillStyle = fill;
-  c.beginPath();
-  c.moveTo(points[0], points[1]);
-  for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
-  c.closePath();
-  c.fill();
-}
-function line(c, points, stroke, width) {
-  c.strokeStyle = stroke;
-  c.lineWidth = width;
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  c.beginPath();
-  c.moveTo(points[0], points[1]);
-  for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
-  c.stroke();
-}
-const shadow = (c, x, y, w, h) => rect(c, x + 5, y + 7, w, h, 'rgba(40,24,10,.28)', 6);
-
-/** Walmdach von oben: helle und dunkle Seite mit First. */
-function roof(c, x, y, w, h, light = '#c4593a', dark = '#9c3f28') {
-  shadow(c, x, y, w, h);
-  rect(c, x, y, w, h / 2, light);
-  rect(c, x, y + h / 2, w, h / 2, dark);
-  for (let i = x + 10; i < x + w - 4; i += 11) line(c, [i, y + 3, i, y + h - 3], 'rgba(60,15,5,.22)', 2);
-  line(c, [x + 3, y + h / 2, x + w - 3, y + h / 2], '#e8a07a', 4);
-}
-function columns(c, x, y, n, gap, h) {
-  for (let i = 0; i < n; i++) {
-    rect(c, x + i * gap, y, 9, h, '#f4ecd8');
-    rect(c, x + i * gap + 6, y, 3, h, '#c9bb9b');
-    rect(c, x + i * gap - 2, y - 3, 13, 5, '#fff8e6');
-  }
-}
-function tree(c, x, y, r) {
-  disc(c, x + 4, y + 6, r, 'rgba(30,30,10,.25)');
-  disc(c, x, y, r, '#3f6b33');
-  disc(c, x - r * 0.3, y - r * 0.3, r * 0.55, '#57874a');
-}
-
-// --- Gelände -----------------------------------------------------------------
-
-/** Fester „Zufall“ je Feld, damit nichts flimmert. */
-const noise = (x, y, k = 0) => {
-  const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453;
-  return v - Math.floor(v);
+/** Höhe über dem Boden in Feldern, für pick(). */
+const HEIGHT = {
+  road: 0, house: [0.4, 0.55, 0.75, 1.1, 0.85], well: 0.8, farm: 0.4, granary: 1.2,
+  market: 0.45, temple: 1.4, claypit: 0.1, pottery: 0.6, forum: 0.7, garden: 0.2,
 };
-
-function paintTerrain(c, id, x, y) {
-  const base = { grass: '#8fa857', fertile: '#a9833f', trees: '#7f9a4c', water: '#4c8fae', rock: '#97a064' };
-  rect(c, 0, 0, U + 1, U + 1, base[id]);
-  if (noise(x, y) > 0.5) rect(c, 0, 0, U + 1, U + 1, 'rgba(255,240,190,.05)');
-  if (id === 'grass') {
-    for (let k = 1; k <= 3; k++) {
-      const px = 10 + noise(x, y, k) * 76;
-      const py = 14 + noise(x, y, k + 9) * 74;
-      line(c, [px - 4, py - 6, px, py, px + 4, py - 6], '#738c42', 3);
-    }
-  } else if (id === 'fertile') {
-    for (let py = 14; py < U; py += 24) {
-      line(c, [6, py, 94, py], '#8d6a30', 7);
-      for (let px = 14 + (py % 3) * 4; px < 92; px += 22) disc(c, px, py - 6, 3.5, '#c9b45a');
-    }
-  } else if (id === 'water') {
-    for (let k = 0; k < 2; k++) {
-      const px = 8 + noise(x, y, k) * 50;
-      const py = 28 + k * 42 + noise(x, y, k + 4) * 10;
-      line(c, [px, py, px + 9, py - 6, px + 18, py, px + 27, py - 6, px + 36, py], 'rgba(220,245,255,.55)', 4);
-    }
-  } else if (id === 'trees') {
-    tree(c, 30 + noise(x, y, 1) * 8, 34, 24);
-    tree(c, 70, 44 + noise(x, y, 2) * 10, 22);
-    tree(c, 42 + noise(x, y, 3) * 10, 72, 23);
-  } else if (id === 'rock') {
-    poly(c, [14, 78, 34, 30, 56, 22, 70, 50, 88, 80], '#8b857a');
-    poly(c, [34, 30, 56, 22, 70, 50, 46, 52], '#b3ada0');
-    poly(c, [8, 86, 26, 62, 44, 86], '#a29c90');
-  }
-}
-
-/** Ufer: heller Rand dort, wo Wasser an Land stößt. */
-function paintShore(c, sides) {
-  const [n, e, s, w] = sides;
-  if (n) rect(c, 0, 0, U, 9, '#d9c48c');
-  if (s) rect(c, 0, U - 9, U, 9, '#d9c48c');
-  if (w) rect(c, 0, 0, 9, U, '#d9c48c');
-  if (e) rect(c, U - 9, 0, 9, U, '#d9c48c');
-}
-
-// --- Gebäude ------------------------------------------------------------------
-
-function paintRoad(c, [n, e, s, w]) {
-  const fill = '#b7a98d';
-  rect(c, 22, 22, 56, 56, fill, n || e || s || w ? 4 : 18);
-  if (n) rect(c, 22, -1, 56, 30, fill);
-  if (s) rect(c, 22, 71, 56, 30, fill);
-  if (w) rect(c, -1, 22, 30, 56, fill);
-  if (e) rect(c, 71, 22, 30, 56, fill);
-  for (const [px, py] of [[36, 36], [62, 42], [42, 63], [66, 66]]) disc(c, px, py, 6, '#a09277');
-}
-
-function paintHouse(c, level, residents) {
-  if (level === 0 && residents <= 0) {           // abgesteckter Bauplatz
-    rect(c, 12, 12, 76, 76, '#b99c66', 6);
-    for (const [px, py] of [[18, 18], [82, 18], [18, 82], [82, 82]]) disc(c, px, py, 6, '#6b4a2b');
-    line(c, [18, 18, 82, 18, 82, 82, 18, 82, 18, 18], '#e9dcb8', 3);
-    return;
-  }
-  if (level === 0) {                             // Zelt
-    disc(c, 50, 62, 40, 'rgba(90,60,25,.25)');
-    shadow(c, 20, 38, 60, 42);
-    poly(c, [12, 80, 50, 18, 50, 80], '#e6d3a8');
-    poly(c, [50, 18, 88, 80, 50, 80], '#c4ab7a');
-    poly(c, [40, 80, 50, 52, 60, 80], '#5a3f28');
-    return;
-  }
-  if (level === 1) {                             // Hütte mit Strohdach
-    roof(c, 18, 24, 62, 46, '#d6b45c', '#b3903f');
-    rect(c, 40, 70, 18, 10, '#5a3f28');
-    return;
-  }
-  if (level === 2) {                             // Haus mit Ziegeldach
-    rect(c, 10, 66, 80, 22, '#eadfc2');
-    roof(c, 10, 12, 80, 58);
-    rect(c, 42, 70, 16, 18, '#5a3f28');
-    rect(c, 18, 74, 12, 8, '#5b6f80');
-    rect(c, 70, 74, 12, 8, '#5b6f80');
-    return;
-  }
-  if (level === 3) {                             // Stadthaus mit Innenhof
-    shadow(c, 6, 6, 88, 88);
-    rect(c, 6, 6, 88, 88, '#efe4c8', 4);
-    roof(c, 10, 10, 80, 26);
-    roof(c, 10, 64, 80, 26);
-    rect(c, 10, 36, 20, 28, '#a8462f');
-    rect(c, 70, 36, 20, 28, '#a8462f');
-    rect(c, 32, 38, 36, 24, '#d8c9a4');
-    disc(c, 50, 50, 8, '#5fa6c0');
-    return;
-  }
-  shadow(c, 4, 4, 92, 92);                       // Villa mit Säulen und Garten
-  rect(c, 4, 4, 92, 92, '#f4ecd8', 4);
-  roof(c, 8, 8, 84, 30, '#b8472f', '#8d3220');
-  roof(c, 8, 40, 24, 52, '#b8472f', '#8d3220');
-  rect(c, 36, 44, 56, 48, '#8fae62', 4);
-  disc(c, 64, 68, 11, '#5fa6c0');
-  disc(c, 44, 52, 6, '#3f6b33');
-  disc(c, 84, 52, 6, '#3f6b33');
-  columns(c, 40, 84, 4, 15, 10);
-}
-
-const PAINTERS = {
-  well(c) {
-    rect(c, 8, 8, 84, 84, '#c8b68c', 40);
-    disc(c, 54, 56, 30, 'rgba(40,24,10,.28)');
-    disc(c, 50, 50, 30, '#8f887a');
-    disc(c, 50, 50, 20, '#2f6f92');
-    disc(c, 43, 43, 6, '#a8d8ea');
-    line(c, [18, 50, 82, 50], '#6b4a2b', 8);
-  },
-  farm(c) {
-    rect(c, 6, 6, 188, 188, '#c7a24c', 8);
-    for (let y = 22; y < 190; y += 22) {
-      line(c, [14, y, 186, y], '#a98433', 8);
-      for (let x = 22; x < 184; x += 18) line(c, [x, y, x + 5, y - 11], '#f0d878', 5);
-    }
-    rect(c, 108, 130, 72, 52, '#eadfc2');
-    roof(c, 104, 108, 80, 52, '#a96a3a', '#86502a');
-  },
-  granary(c) {
-    rect(c, 8, 8, 184, 184, '#c8b68c', 10);
-    rect(c, 22, 140, 156, 40, '#e3d3ac');
-    roof(c, 22, 26, 156, 120, '#b98a4a', '#946a33');
-    for (const x of [44, 90, 136]) rect(c, x, 150, 22, 30, '#5a3f28', 10);
-    for (const x of [60, 100, 140]) disc(c, x, 56, 9, '#3c2a1a');
-  },
-  market(c) {
-    rect(c, 4, 4, 92, 92, '#d2c29a', 6);
-    const stall = (x, y, color) => {
-      shadow(c, x, y, 38, 30);
-      for (let i = 0; i < 4; i++) rect(c, x + i * 9.5, y, 9.5, 30, i % 2 ? '#f4ecd8' : color);
-    };
-    stall(10, 12, '#b8472f');
-    stall(52, 12, '#3f7d8f');
-    stall(10, 56, '#c28a2c');
-    for (const [x, y, f] of [[62, 66, '#c4593a'], [78, 72, '#d9b64c'], [66, 82, '#6d9a4a']]) disc(c, x, y, 8, f);
-  },
-  temple(c) {
-    rect(c, 8, 10, 184, 182, '#d9ceb0', 6);
-    rect(c, 18, 174, 164, 12, '#bfb296');
-    shadow(c, 26, 20, 148, 148);
-    rect(c, 26, 90, 148, 78, '#e9dfc6');
-    poly(c, [16, 90, 100, 18, 184, 90], '#f4ecd8');
-    poly(c, [38, 82, 100, 31, 162, 82], '#b8472f');
-    disc(c, 100, 63, 11, '#e8c45a');
-    columns(c, 36, 100, 5, 30, 66);
-  },
-  claypit(c) {
-    rect(c, 4, 4, 92, 92, '#b98a5a', 12);
-    disc(c, 46, 52, 32, '#8f5f38');
-    disc(c, 50, 56, 20, '#6f4628');
-    disc(c, 76, 26, 14, '#c9764a');
-    disc(c, 66, 20, 9, '#d8895a');
-    line(c, [14, 16, 40, 44], '#5a3f28', 6);
-    line(c, [8, 24, 22, 10], '#8f887a', 8);
-  },
-  pottery(c) {
-    rect(c, 4, 4, 92, 92, '#c8b68c', 6);
-    roof(c, 8, 10, 56, 44);
-    disc(c, 72, 34, 18, '#9c5a38');
-    disc(c, 72, 34, 8, '#3c2a1a');
-    for (const [x, y] of [[22, 74], [46, 78], [70, 72]]) {
-      disc(c, x, y, 11, '#c9764a');
-      rect(c, x - 5, y - 17, 10, 8, '#a85c36');
-    }
-  },
-  forum(c) {
-    rect(c, 6, 6, 188, 188, '#e3d8bc', 8);
-    for (let x = 30; x < 180; x += 36) line(c, [x, 60, x, 182], '#cfc2a2', 3);
-    for (let y = 80; y < 180; y += 36) line(c, [14, y, 186, y], '#cfc2a2', 3);
-    roof(c, 14, 14, 172, 44);
-    columns(c, 24, 62, 7, 25, 22);
-    columns(c, 24, 160, 7, 25, 22);
-    shadow(c, 80, 106, 40, 36);
-    rect(c, 80, 106, 40, 36, '#b9ac8e');
-    disc(c, 100, 112, 13, '#e8c45a');
-  },
-  garden(c) {
-    rect(c, 6, 6, 88, 88, '#7f9f4f', 10);
-    line(c, [50, 10, 50, 90], '#d9c48c', 10);
-    line(c, [10, 50, 90, 50], '#d9c48c', 10);
-    for (const [x, y] of [[28, 28], [72, 28], [28, 72], [72, 72]]) {
-      tree(c, x, y, 13);
-      disc(c, x + 4, y + 3, 3, '#e06a7c');
-    }
-    disc(c, 50, 50, 10, '#5fa6c0');
-  },
-};
-
-function paintBuilding(c, type, { level = 0, residents = 0, links = [false, true, false, true] } = {}) {
-  if (type === 'road') paintRoad(c, links);
-  else if (type === 'house') paintHouse(c, level, residents);
-  else PAINTERS[type]?.(c);
-}
 
 // --- Warnzeichen -------------------------------------------------------------
 
-const BADGES = {
-  road(c) { line(c, [-9, 9, 9, -9], '#fff', 6); line(c, [-9, -9, 9, 9], '#fff', 6); },
-  residents(c) { disc(c, 0, -7, 6, '#fff'); poly(c, [-11, 13, 0, 0, 11, 13], '#fff'); },
-  workers(c) { disc(c, 0, -7, 6, '#fff'); poly(c, [-11, 13, 0, 0, 11, 13], '#fff'); },
-  input(c) { line(c, [-7, -7, 0, -12, 8, -6, 0, 2, 0, 5], '#fff', 5); disc(c, 0, 12, 3.5, '#fff'); },
-  full(c) { rect(c, -10, -8, 20, 18, '#fff', 2); line(c, [-10, -2, 10, -2], '#8a5a12', 3); },
-  water(c) { poly(c, [0, -13, 9, 4, 0, 11, -9, 4], '#fff'); },
-};
+const BADGE_COLOR = { full: '#c28a2c', input: '#c28a2c', water: '#2f7fa8' };
 
-function paintBadge(c, kind, x, y) {
-  c.save();
-  c.translate(x, y);
-  disc(c, 0, 0, 20, kind === 'full' || kind === 'input' ? '#c28a2c' : kind === 'water' ? '#2f7fa8' : '#b23a2a');
-  c.lineWidth = 3;
+function badge(c, kind) {
+  const dot = (x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = fill; c.fill(); };
+  const stroke = (pts) => {
+    c.beginPath();
+    c.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
+    c.stroke();
+  };
+  dot(0, 0, 13, BADGE_COLOR[kind] ?? '#b23a2a');
   c.strokeStyle = '#fff';
+  c.lineWidth = 2;
   c.beginPath();
-  c.arc(0, 0, 20, 0, TAU);
+  c.arc(0, 0, 13, 0, TAU);
   c.stroke();
-  BADGES[kind]?.(c);
-  c.restore();
+  c.lineWidth = 3;
+  c.lineCap = 'round';
+  if (kind === 'road') { stroke([-5, -5, 5, 5]); stroke([5, -5, -5, 5]); }
+  else if (kind === 'residents' || kind === 'workers') { dot(0, -4, 3.6, '#fff'); stroke([-5, 7, 0, 2, 5, 7]); }
+  else if (kind === 'input') { stroke([-4, -4, 0, -7, 5, -3, 0, 1]); dot(0, 6, 2, '#fff'); }
+  else if (kind === 'full') stroke([-6, -4, 6, -4, 6, 6, -6, 6, -6, -4]);
+  else { dot(0, 2, 5, '#fff'); stroke([0, -7, 0, -2]); }
 }
 
 /** Welches Zeichen ein Gebäude trägt, oder null. */
 function badgeFor(b, entry) {
   if (!entry) return null;
   if (entry.problem) return entry.problem;
-  // Häuser: nur Mangel, der sie absteigen lässt.
-  if (b.type === 'house' && b.progress > 0) return 'water';
-  return null;
+  return b.type === 'house' && b.progress > 0 ? 'water' : null;
 }
 
 // --- Knopf-Bilder ------------------------------------------------------------
@@ -328,35 +83,55 @@ export function paintIcon(canvas, type, size = 40) {
   canvas.width = canvas.height = Math.round(size * ratio);
   canvas.style.width = canvas.style.height = `${size}px`;
   const c = canvas.getContext('2d');
-  const span = BUILDINGS[type]?.size ?? 1;
-  c.scale(canvas.width / (span * U), canvas.width / (span * U));
-  if (type === 'demolish') {
-    line(c, [22, 82, 60, 40], '#8a5a32', 12);
-    poly(c, [44, 20, 66, 10, 92, 36, 82, 56, 68, 42, 62, 46], '#c9c3b6');
-  } else if (type === 'look') {
-    c.strokeStyle = '#f2e6cc';
-    c.lineWidth = 9;
-    c.beginPath();
-    c.arc(42, 42, 27, 0, TAU);
-    c.stroke();
-    line(c, [63, 63, 86, 86], '#f2e6cc', 13);
-  } else {
-    paintBuilding(c, type, { level: 2, residents: 1 });
+  if (type === 'demolish' || type === 'look') {
+    c.scale(canvas.width / 100, canvas.width / 100);
+    c.lineCap = 'round';
+    if (type === 'demolish') {
+      c.strokeStyle = '#a8713f';
+      c.lineWidth = 12;
+      c.beginPath(); c.moveTo(22, 82); c.lineTo(60, 40); c.stroke();
+      c.fillStyle = '#c9c3b6';
+      c.beginPath();
+      for (const [x, y] of [[44, 20], [66, 10], [92, 36], [82, 56], [68, 42], [62, 46]]) c.lineTo(x, y);
+      c.fill();
+    } else {
+      c.strokeStyle = '#f2e6cc';
+      c.lineWidth = 9;
+      c.beginPath(); c.arc(42, 42, 27, 0, TAU); c.stroke();
+      c.lineWidth = 13;
+      c.beginPath(); c.moveTo(63, 63); c.lineTo(86, 86); c.stroke();
+    }
+    return;
   }
+  const span = BUILDINGS[type]?.size ?? 1;
+  const height = span * 50 + (span > 1 ? 55 : 35);
+  const k = canvas.width / Math.max(span * 100, height);
+  c.scale(k, k);
+  c.translate(canvas.width / k / 2, (canvas.height / k - height) / 2 + (height - span * 50));
+  art.building(c, type, { level: 2, links: 10 });
 }
 
 // --- Karte -------------------------------------------------------------------
 
 export function createRenderer(canvas) {
   const c = canvas.getContext('2d');
-  const cam = { x: 0, y: 0, cell: START_CELL };   // x,y: Kartenfeld in der Bildmitte
+  const crowd = createWalkers();
+  const cam = { x: 0, y: 0, tile: START_TILE };   // x,y: Kartenpunkt in der Bildmitte
+  const cache = new Map();
+  let cacheScale = 0;
   let mapSize = 1;
   let width = 1;
   let height = 1;
   let ratio = 1;
+  let shown = null;                                // zuletzt gezeichnete Stadt
+  let clock = 0;
+  let time = 0;                                   // läuft mit den Figuren: Rauch, Feuer, Fahnen
+  // Boden und Straßen ändern sich selten: als eine fertige Ebene zwischenspeichern.
+  const floor = document.createElement('canvas');
+  let floorKey = '';
 
   function clampCamera() {
-    cam.cell = Math.min(MAX_CELL, Math.max(MIN_CELL, cam.cell));
+    cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile));
     cam.x = Math.min(mapSize, Math.max(0, cam.x));
     cam.y = Math.min(mapSize, Math.max(0, cam.y));
   }
@@ -369,134 +144,323 @@ export function createRenderer(canvas) {
     canvas.height = Math.round(height * ratio);
   }
 
-  const originX = () => width / 2 - cam.x * cam.cell;
-  const originY = () => height / 2 - cam.y * cam.cell;
+  /** Bildschirmpunkt (CSS-Pixel) der Kartenecke 0,0. */
+  const originX = () => width / 2 - (cam.x - cam.y) * cam.tile / 2;
+  const originY = () => height / 2 - (cam.x + cam.y) * cam.tile / 4;
+  const screen = (x, y) => [originX() + (x - y) * cam.tile / 2, originY() + (x + y) * cam.tile / 4];
 
+  function toMap(px, py) {
+    const a = (px - originX()) / (cam.tile / 2);
+    const b = (py - originY()) / (cam.tile / 4);
+    return [(a + b) / 2, (b - a) / 2];
+  }
   function local(clientX, clientY) {
     const box = canvas.getBoundingClientRect();
     return [clientX - box.left, clientY - box.top];
   }
+  const inside = (x, y) => x >= 0 && y >= 0 && x < mapSize && y < mapSize;
 
   function setCity(city) {
     mapSize = city.map.size;
-    cam.cell = START_CELL;
+    cam.tile = START_TILE;
     const list = city.buildings;
-    cam.x = list.length ? list.reduce((s, b) => s + b.x + 0.5, 0) / list.length : mapSize / 2;
-    cam.y = list.length ? list.reduce((s, b) => s + b.y + 0.5, 0) / list.length : mapSize / 2;
+    const mean = (key) => (list.length ? list.reduce((s, b) => s + b[key] + 0.5, 0) / list.length : mapSize / 2);
+    cam.x = mean('x');
+    cam.y = mean('y');
+    crowd.clear();
+    shown = null;
     resize();
     clampCamera();
   }
 
+  /** Bild einer Grafik in der aktuellen Zoomstufe, aus dem Zwischenspeicher. */
+  function sprite(key, span, paint, soft = false) {
+    let image = cache.get(key);
+    if (!image) {
+      const w = span * 100 + PAD * 2;
+      const h = span * 50 + TOP + PAD;
+      const blank = () => {
+        const el = document.createElement('canvas');
+        el.width = Math.ceil(w * cacheScale);
+        el.height = Math.ceil(h * cacheScale);
+        return el;
+      };
+      image = blank();
+      const g = image.getContext('2d');
+      g.scale(image.width / w, image.height / h);
+      g.translate(w / 2, TOP);
+      paint(g);
+      if (soft) {
+        // Weicher Schlagschatten nach rechts unten; wird nur einmal berechnet.
+        const flat = image;
+        image = blank();
+        const s = image.getContext('2d');
+        s.shadowColor = 'rgba(35,22,8,.45)';
+        s.shadowBlur = 7 * cacheScale;
+        s.shadowOffsetX = 6 * cacheScale;
+        s.shadowOffsetY = 3 * cacheScale;
+        s.drawImage(flat, 0, 0);
+      }
+      cache.set(key, image);
+    }
+    return image;
+  }
+
+  /** Kopiert eine Grafik so, dass ihre Ecke u=0,v=0 auf Feld x,y liegt. */
+  function stamp(image, x, y, span, grow = 0, to = c) {
+    const k = cam.tile / 100 * ratio;
+    const [px, py] = screen(x, y);
+    const w = (span * 100 + PAD * 2) * k;
+    const h = (span * 50 + TOP + PAD) * k;
+    to.drawImage(image, px * ratio - w / 2 - grow, py * ratio - TOP * k - grow / 2, w + grow * 2, h + grow);
+  }
+
+  /** Zeichenkoordinaten in Feldeinheiten ab Feld x,y. */
+  function place(x, y) {
+    const k = cam.tile / 100 * ratio;
+    const [px, py] = screen(x, y);
+    c.setTransform(k, 0, 0, k, px * ratio, py * ratio);
+  }
+
+  function diamond(w, h, fill, stroke, lineWidth = 3) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(art.sx(w, 0), art.sy(w, 0));
+    c.lineTo(art.sx(w, h), art.sy(w, h));
+    c.lineTo(art.sx(0, h), art.sy(0, h));
+    c.closePath();
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = lineWidth; c.stroke(); }
+  }
+
+  const look = (b) => {
+    if (b.type === 'house') {
+      const empty = b.level === 0 && b.residents <= 0;
+      const seed = b.id % 2;
+      return { key: `h${b.level}${empty ? 'e' : ''}${seed}`, opts: { level: b.level, empty, seed } };
+    }
+    if (b.type === 'farm') {
+      const stage = Math.min(2, Math.floor((b.progress || 0) * 3));
+      return { key: `farm${stage}`, opts: { stage } };
+    }
+    return { key: b.type, opts: {} };
+  };
+
   function draw(city, { info = null, selected = null, ghost = null, coverage = null } = {}) {
+    shown = city;
     mapSize = city.map.size;
+    crowd.sync(city, info);
     const { size, terrain } = city.map;
-    const s = cam.cell;
-    const ox = originX();
-    const oy = originY();
+
+    // Neue Grafiken nur, wenn sich der Zoom deutlich ändert.
+    // Immer die nächstgrößere Stufe: verkleinern bleibt scharf, vergrößern nicht.
+    const wanted = Math.min(4, 2 ** (Math.ceil(Math.log2(cam.tile * ratio / 100) * 2) / 2));
+    if (wanted !== cacheScale) {
+      cacheScale = wanted;
+      cache.clear();
+    }
+
     const index = createIndex(city);
-    const x0 = Math.max(0, Math.floor(-ox / s));
-    const y0 = Math.max(0, Math.floor(-oy / s));
-    const x1 = Math.min(size - 1, Math.floor((width - ox) / s));
-    const y1 = Math.min(size - 1, Math.floor((height - oy) / s));
-    const terrainId = (x, y) => (x >= 0 && y >= 0 && x < size && y < size ? TERRAIN[terrain[y * size + x]].id : null);
-    const place = (x, y) => {
-      c.setTransform(ratio * s / U, 0, 0, ratio * s / U, ratio * (ox + x * s), ratio * (oy + y * s));
+    const half = cam.tile / 2;
+    const id = (x, y) => (inside(x, y) ? TERRAIN[terrain[y * size + x]].id : null);
+    const isRoad = (x, y) => inside(x, y) && index[y * size + x]?.type === 'road';
+    const seen = (x, y, span = 1) => {
+      const [px, py] = screen(x, y);
+      return px + span * half > -20 && px - span * half < width + 20
+        && py + span * half > -10 && py - TOP / 100 * cam.tile < height + 10;
     };
 
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = '#2b2118';
-    c.fillRect(0, 0, canvas.width, canvas.height);
-
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        place(x, y);
-        const id = terrainId(x, y);
-        paintTerrain(c, id, x, y);
-        if (id === 'water') {
-          paintShore(c, [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => {
-            const other = terrainId(x + dx, y + dy);
-            return other !== null && other !== 'water';
-          }));
+    // 1. Boden und Straßen: flach, daher Reihe für Reihe in die Bodenebene.
+    const key = [canvas.width, canvas.height, cam.x, cam.y, cam.tile, city.levelId, city.nextId,
+      city.buildings.length, terrain].join();
+    const paintFloor = key !== floorKey;
+    const g2 = floor.getContext('2d');
+    if (paintFloor) {
+      floorKey = key;
+      floor.width = canvas.width;
+      floor.height = canvas.height;
+      g2.fillStyle = '#33402a';
+      g2.fillRect(0, 0, floor.width, floor.height);
+    }
+    const things = [];                  // alles mit Höhe: nach Tiefe sortiert
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!seen(x, y)) continue;
+        const kind = id(x, y);
+        const variant = Math.floor(art.noise(x, y) * 4);
+        if (paintFloor) {
+          let shore = 0;
+          if (kind === 'water') {
+            [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], i) => {
+              const other = id(x + dx, y + dy);
+              if (other !== null && other !== 'water') shore |= 1 << i;
+            });
+          }
+          stamp(sprite(`g${kind}${variant}.${shore}`, 1, (g) => art.ground(g, kind, variant, shore)), x, y, 1, 0.7, g2);
+          if (isRoad(x, y)) {
+            const links = (isRoad(x, y - 1) ? 1 : 0) | (isRoad(x + 1, y) ? 2 : 0)
+              | (isRoad(x, y + 1) ? 4 : 0) | (isRoad(x - 1, y) ? 8 : 0);
+            stamp(sprite(`road${links}`, 1, (g) => art.road(g, links)), x, y, 1, 0, g2);
+          }
+        }
+        if (!index[y * size + x] && (kind === 'trees' || kind === 'rock')) {
+          things.push({
+            depth: x + y + 1,
+            paint: () => stamp(sprite(`${kind}${variant}`, 1, (g) => {
+              if (kind === 'rock') art.rock(g, variant + 2);
+              else {
+                art.tree(g, 0.3, 0.3, variant % 3, 1);
+                art.tree(g, 0.72, 0.4, (variant + 1) % 3, 0.9);
+                art.tree(g, 0.45, 0.76, variant % 2 ? 0 : 2, 1.05);
+              }
+            }, true), x, y, 1),
+          });
         }
       }
     }
-
-    const visible = city.buildings.filter((b) => {
-      const span = BUILDINGS[b.type].size;
-      return b.x + span > x0 && b.x <= x1 && b.y + span > y0 && b.y <= y1;
-    });
-    const isRoad = (x, y) => x >= 0 && y >= 0 && x < size && y < size && index[y * size + x]?.type === 'road';
-    // Straßen zuerst, damit Schatten der Gebäude darüber liegen.
-    for (const road of [true, false]) {
-      for (const b of visible) {
-        if ((b.type === 'road') !== road) continue;
-        place(b.x, b.y);
-        const links = road
-          ? [isRoad(b.x, b.y - 1), isRoad(b.x + 1, b.y), isRoad(b.x, b.y + 1), isRoad(b.x - 1, b.y)]
-          : undefined;
-        paintBuilding(c, b.type, { level: b.level, residents: b.residents, links });
-      }
-    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(floor, 0, 0);
 
     if (coverage) {
-      place(0, 0);
-      const cx = Math.max(0, coverage.x0) * U;
-      const cy = Math.max(0, coverage.y0) * U;
-      const w = (Math.min(size - 1, coverage.x1) + 1) * U - cx;
-      const h = (Math.min(size - 1, coverage.y1) + 1) * U - cy;
-      rect(c, cx, cy, w, h, 'rgba(255,236,150,.22)');
-      line(c, [cx, cy, cx + w, cy, cx + w, cy + h, cx, cy + h, cx, cy], '#ffe896', 6);
+      const x0 = Math.max(0, coverage.x0);
+      const y0 = Math.max(0, coverage.y0);
+      place(x0, y0);
+      diamond(Math.min(size - 1, coverage.x1) + 1 - x0, Math.min(size - 1, coverage.y1) + 1 - y0,
+        'rgba(255,236,150,.25)', '#ffe896', 4);
+      c.setTransform(1, 0, 0, 1, 0, 0);
     }
 
-    if (info && s >= 20) {
-      for (const b of visible) {
-        const kind = badgeFor(b, info.buildings.get(b.id));
-        if (!kind) continue;
-        place(b.x, b.y);
-        paintBadge(c, kind, BUILDINGS[b.type].size * U - 24, 24);
-      }
+    // 2. Gebäude und Figuren von hinten nach vorn.
+    const badges = [];
+    for (const b of city.buildings) {
+      if (b.type === 'road' || !BUILDINGS[b.type]) continue;
+      const span = BUILDINGS[b.type].size;
+      if (!seen(b.x, b.y, span)) continue;
+      const { key, opts } = look(b);
+      things.push({
+        depth: b.x + b.y + span,
+        box: [b.x, b.y, span],
+        paint: () => {
+          stamp(sprite(key, span, (g) => art.building(g, b.type, opts), true), b.x, b.y, span);
+          if (LIVELY.has(b.type) && cam.tile >= 40 && info?.buildings.get(b.id)?.active) {
+            place(b.x, b.y);
+            art.lively(c, b.type, time + b.id);
+            c.setTransform(1, 0, 0, 1, 0, 0);
+          }
+        },
+      });
+      const kind = info ? badgeFor(b, info.buildings.get(b.id)) : null;
+      if (kind) badges.push([kind, b, span]);
     }
+    const k = cam.tile / 100 * ratio;
+    for (const w of crowd.list) {
+      // Auf der Straße rechts gehen, damit Gegenverkehr aneinander vorbeikommt.
+      const off = w.kind === 'farmer' ? 0 : 0.17;
+      const x = w.x + 0.5 - w.dy * off + (w.kind === 'farmer' ? -0.5 : 0);
+      const y = w.y + 0.5 + w.dx * off + (w.kind === 'farmer' ? -0.5 : 0);
+      if (!seen(x - 0.5, y - 0.5)) continue;
+      // Auf einem Feld eines großen Gebäudes (Acker) vor diesem zeichnen.
+      const depth = w.kind === 'farmer' ? Math.floor(w.x) + Math.floor(w.y) + 2.5 : x + y;
+      things.push({
+        depth,
+        paint: () => {
+          const [px, py] = screen(x, y);
+          c.setTransform(k * 1.15, 0, 0, k * 1.15, px * ratio, py * ratio);
+          art.figure(c, w, w.dx - w.dy >= 0 ? 1 : -1);
+          c.setTransform(1, 0, 0, 1, 0, 0);
+        },
+      });
+    }
+    // Figuren neben einem Gebäude: dahinter, wenn sie oberhalb oder links liegen.
+    things.sort((a, b) => a.depth - b.depth);
+    for (const thing of things) thing.paint();
 
-    const frame = (x, y, span, color) => {
-      place(x, y);
-      const e = span * U;
-      line(c, [2, 2, e - 2, 2, e - 2, e - 2, 2, e - 2, 2, 2], color, 8);
-    };
-    if (selected && BUILDINGS[selected.type]) frame(selected.x, selected.y, BUILDINGS[selected.type].size, '#fff3b0');
+    if (selected && BUILDINGS[selected.type]) {
+      const span = BUILDINGS[selected.type].size;
+      place(selected.x, selected.y);
+      diamond(span, span, null, '#fff3b0', 5);
+    }
     if (ghost && BUILDINGS[ghost.type]) {
       const span = BUILDINGS[ghost.type].size;
       place(ghost.x, ghost.y);
-      c.globalAlpha = 0.75;
-      paintBuilding(c, ghost.type, { level: 0, residents: 0 });
+      diamond(span, span, ghost.ok ? 'rgba(130,235,115,.45)' : 'rgba(235,60,40,.55)');
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      const opts = ghost.type === 'house' ? { empty: true } : { links: 0 };
+      c.globalAlpha = 0.7;
+      stamp(sprite(`ghost${ghost.type}`, span, (g) => art.building(g, ghost.type, opts)), ghost.x, ghost.y, span);
       c.globalAlpha = 1;
-      rect(c, 0, 0, span * U, span * U, ghost.ok ? 'rgba(120,230,110,.3)' : 'rgba(230,60,40,.45)');
-      frame(ghost.x, ghost.y, span, ghost.ok ? '#c8ffb0' : '#ff8a70');
+      place(ghost.x, ghost.y);
+      diamond(span, span, null, ghost.ok ? '#d6ffc4' : '#ff9a80', 4);
     }
+    // Warnzeichen zuletzt, damit nichts sie verdeckt.
+    if (cam.tile >= 40) {
+      for (const [kind, b, span] of badges) {
+        const h = b.type === 'house' ? HEIGHT.house[b.level] : HEIGHT[b.type];
+        const [px, py] = screen(b.x + span / 2, b.y + span / 2);
+        const scale = Math.max(0.65, Math.min(1, cam.tile / 80)) * ratio;
+        c.setTransform(scale, 0, 0, scale, px * ratio, (py - h * cam.tile / 2 - 8) * ratio);
+        badge(c, kind);
+      }
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function cellAt(clientX, clientY) {
+    const [x, y] = toMap(...local(clientX, clientY)).map(Math.floor);
+    return inside(x, y) ? { x, y } : null;
   }
 
   return {
     resize() { resize(); clampCamera(); },
     setCity,
     draw,
-    get cellSize() { return cam.cell; },
-    cellAt(clientX, clientY) {
+    tick(dt) {
+      if (!shown || !(dt > 0)) return false;
+      crowd.step(dt);
+      time += Math.min(dt, 0.25);
+      // Ohne Figuren gelegentlich neu zeichnen (Felder wachsen), sonst ruhen.
+      clock += dt;
+      if (crowd.list.length === 0 && clock < 0.5) return false;
+      clock = 0;
+      return true;
+    },
+    get cellSize() { return cam.tile * SIZE_PER_TILE; },
+    cellAt,
+    pick(clientX, clientY) {
+      if (!shown) return null;
       const [px, py] = local(clientX, clientY);
-      const x = Math.floor((px - originX()) / cam.cell);
-      const y = Math.floor((py - originY()) / cam.cell);
-      return x >= 0 && y >= 0 && x < mapSize && y < mapSize ? { x, y } : null;
+      // Vorderstes Gebäude, dessen Körper den Punkt enthält.
+      let best = null;
+      for (const b of shown.buildings) {
+        const def = BUILDINGS[b.type];
+        if (!def || b.type === 'road') continue;
+        const h = b.type === 'house' ? HEIGHT.house[b.level] : HEIGHT[b.type];
+        const depth = b.x + b.y + def.size;
+        if (best && depth <= best.depth) continue;
+        for (let lift = 0; lift <= h + 0.001; lift += 0.1) {
+          const [x, y] = toMap(px, py + lift * cam.tile / 2);
+          if (x >= b.x && y >= b.y && x < b.x + def.size && y < b.y + def.size) {
+            best = { depth, x: Math.floor(x), y: Math.floor(y) };
+            break;
+          }
+        }
+      }
+      return best ? { x: best.x, y: best.y } : cellAt(clientX, clientY);
     },
     panBy(dx, dy) {
-      cam.x -= dx / cam.cell;
-      cam.y -= dy / cam.cell;
+      const a = dx / (cam.tile / 2);
+      const b = dy / (cam.tile / 4);
+      cam.x -= (a + b) / 2;
+      cam.y -= (b - a) / 2;
       clampCamera();
     },
     zoomAt(factor, clientX, clientY) {
       const [px, py] = local(clientX, clientY);
-      const mx = (px - originX()) / cam.cell;
-      const my = (py - originY()) / cam.cell;
-      cam.cell = Math.min(MAX_CELL, Math.max(MIN_CELL, cam.cell * factor));
-      cam.x = mx - (px - width / 2) / cam.cell;
-      cam.y = my - (py - height / 2) / cam.cell;
+      const before = toMap(px, py);
+      cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile * factor));
+      const after = toMap(px, py);
+      cam.x += before[0] - after[0];
+      cam.y += before[1] - after[1];
       clampCamera();
     },
     centerOn(x, y) {

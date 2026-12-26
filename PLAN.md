@@ -13,8 +13,8 @@ Gebäude an. Wohnhäuser steigen auf, wenn sie Wasser, Nahrung, Tempel und Waren
 bekommen. Einwohner arbeiten in Betrieben und zahlen Steuern. Jede Mission hat
 Ziele (z. B. Einwohnerzahl). Die Zeit läuft in Monaten, mit Pause und Vorlauf.
 
-Vereinfachungen: keine herumlaufenden Figuren (Versorgung wirkt im Umkreis und
-braucht Straßenanschluss), kein Militär, kein Offline-Fortschritt.
+Vereinfachungen: Versorgung wirkt im Umkreis und braucht Straßenanschluss (die
+sichtbaren Figuren sind reine Anzeige), kein Militär, kein Offline-Fortschritt.
 
 ## Pakete (jedes geht vor `main` durch Thread Q)
 1. **Daten & Speicherstand:** `manifest.json`, `js/config.js`, `js/state.js`.
@@ -51,3 +51,17 @@ braucht Straßenanschluss), kein Militär, kein Offline-Fortschritt.
 ## Veröffentlichen
 Bei jeder Veröffentlichung in `index.html` alle `?v=…` gemeinsam hochzählen
 (CSS, `main.js`, Import-Map) und neue Module in die Import-Map eintragen.
+
+## Ausbau: isometrische Ansicht mit Bewohnern
+Eigener Stil; nichts wird von bestehenden Spielen abgezeichnet oder nachgebaut.
+
+- **Paket 4:** `js/render.js` zeichnet isometrisch (Kacheln und Gebäude als
+  zwischengespeicherte Bilder, nach Tiefe sortiert). `js/walkers.js` bewegt
+  Bürger, Träger und Arbeiter. Reine Anzeige: liest `city` und `analyze()`,
+  ändert nichts und wird nicht gespeichert.
+- **Paket 2:** nichts zu tun. Simulation und Speicherstand bleiben unverändert.
+- **Paket 5:** in `main.js` je Frame
+  `if (view.tick(ui.blocked() ? 0 : dt * state.speed)) dirty = true;`
+  (sonst stehen die Figuren still). In `ui.js` beim Ansehen und Abreißen
+  `view.pick()` statt `view.cellAt()` nehmen, damit auch Dächer antippbar sind.
+  Gesten auf der schrägen Karte nachprüfen. `?v=` gemeinsam hochzählen.

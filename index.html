@@ -15,18 +15,20 @@
   <!-- Version: Bei jeder Veröffentlichung ALLE ?v=… in dieser Datei auf dieselbe neue
        Zahl setzen und neue Module in die Import-Map eintragen. Sonst mischt der
        Browser-Cache alte und neue Dateien. -->
-  <link rel="stylesheet" href="./style.css?v=1">
+  <link rel="stylesheet" href="./style.css?v=2">
   <script type="importmap">
   {
     "imports": {
-      "./js/config.js": "./js/config.js?v=1",
-      "./js/engine.js": "./js/engine.js?v=1",
-      "./js/icons.js": "./js/icons.js?v=1",
-      "./js/levels.js": "./js/levels.js?v=1",
-      "./js/render.js": "./js/render.js?v=1",
-      "./js/state.js": "./js/state.js?v=1",
-      "./js/texts.js": "./js/texts.js?v=1",
-      "./js/ui.js": "./js/ui.js?v=1"
+      "./js/config.js": "./js/config.js?v=2",
+      "./js/engine.js": "./js/engine.js?v=2",
+      "./js/icons.js": "./js/icons.js?v=2",
+      "./js/levels.js": "./js/levels.js?v=2",
+      "./js/render.js": "./js/render.js?v=2",
+      "./js/sprites.js": "./js/sprites.js?v=2",
+      "./js/state.js": "./js/state.js?v=2",
+      "./js/texts.js": "./js/texts.js?v=2",
+      "./js/ui.js": "./js/ui.js?v=2",
+      "./js/walkers.js": "./js/walkers.js?v=2"
     }
   }
   </script>
@@ -136,6 +138,6 @@
     mountIcons(document);
     for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
   </script>
-  <script type="module" src="./js/main.js?v=1"></script>
+  <script type="module" src="./js/main.js?v=2"></script>
 </body>
 </html>
