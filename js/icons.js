@@ -47,6 +47,7 @@ const PATHS = Object.freeze({
   'sound-on': '<path d="M4 9v6h4l5 4V5L8 9ZM16.5 9q2 3 0 6M19 6.5q4 5.5 0 11"/>',
   'sound-off': '<path d="M4 9v6h4l5 4V5L8 9ZM17 9.5l5 5M22 9.5l-5 5"/>',
   advisor: '<path d="M6 3h12v18H6ZM6 3q-3 0-3 3h3M18 21q3 0 3-3h-3M9 8h6M9 12h6M9 16h4"/>',
+  tour: '<path d="M12 3l9 5v8l-9 5-9-5V8ZM3 8l9 5 9-5M12 13v8"/>',
   free: '<path d="M4 21V11l4-3 4 3v10M12 21V7l4-4 4 4v14M3 21h18M8 14v2M16 10v2M16 15v2"/>',
   grain: `<path d="${GLYPHS.food}"/>`,
   clay: `<path d="${GLYPHS.input}"/>`,

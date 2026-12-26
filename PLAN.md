@@ -206,6 +206,15 @@ Fertig. Für den Rundgang (Paket 6):
   Erst beim Öffnen laden (`import()`). Liest die Stadt nur, die Zeit steht still.
 - Fehlt WebGL oder gibt es keine Straße, erscheint ein Hinweis statt eines Fehlers.
 
+Fertig (`tour.js`, dazu `tour-path.js` mit dem Weg und `tour-models.js` mit den Körpern).
+`index.html` steht auf v=5. Für den Anschluss (Thread 5, nur `ui.js`):
+- `$('tour-modal')` in `modals` aufnehmen, dann steht die Stadt währenddessen still.
+- `#tour-button` (im Zielfenster): Zielfenster schließen, dann
+  `const { openTour } = await import('./tour.js'); openTour(modals.tour, state.city, game.info);`
+  Schlägt das Laden fehl (kein Netz), einen Toast zeigen. Mehr ist nicht nötig: Öffnen,
+  Schließen und Hinweise ohne Straße oder WebGL 2 erledigt `openTour()`.
+- Ist die Darstellung zu langsam, verringert der Rundgang selbst die Auflösung.
+
 ### Zusätzliche Prüfpunkte für Thread Q
 - Spielstände des bisherigen `main` ergeben dieselbe Stadt und denselben Verlauf.
 - Ereignisse aus heißt: keine neuen Ereignisse, in jeder Kombination der Regler.

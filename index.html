@@ -15,24 +15,27 @@
   <!-- Version: Bei jeder Veröffentlichung ALLE ?v=… in dieser Datei auf dieselbe neue
        Zahl setzen und neue Module in die Import-Map eintragen. Sonst mischt der
        Browser-Cache alte und neue Dateien. -->
-  <link rel="stylesheet" href="./style.css?v=4">
+  <link rel="stylesheet" href="./style.css?v=5">
   <script type="importmap">
   {
     "imports": {
-      "./js/advisor.js": "./js/advisor.js?v=4",
-      "./js/config.js": "./js/config.js?v=4",
-      "./js/engine.js": "./js/engine.js?v=4",
-      "./js/icons.js": "./js/icons.js?v=4",
-      "./js/levels.js": "./js/levels.js?v=4",
-      "./js/panels.js": "./js/panels.js?v=4",
-      "./js/render.js": "./js/render.js?v=4",
-      "./js/signs.js": "./js/signs.js?v=4",
-      "./js/sound.js": "./js/sound.js?v=4",
-      "./js/sprites.js": "./js/sprites.js?v=4",
-      "./js/state.js": "./js/state.js?v=4",
-      "./js/texts.js": "./js/texts.js?v=4",
-      "./js/ui.js": "./js/ui.js?v=4",
-      "./js/walkers.js": "./js/walkers.js?v=4"
+      "./js/advisor.js": "./js/advisor.js?v=5",
+      "./js/config.js": "./js/config.js?v=5",
+      "./js/engine.js": "./js/engine.js?v=5",
+      "./js/icons.js": "./js/icons.js?v=5",
+      "./js/levels.js": "./js/levels.js?v=5",
+      "./js/panels.js": "./js/panels.js?v=5",
+      "./js/render.js": "./js/render.js?v=5",
+      "./js/signs.js": "./js/signs.js?v=5",
+      "./js/sound.js": "./js/sound.js?v=5",
+      "./js/sprites.js": "./js/sprites.js?v=5",
+      "./js/state.js": "./js/state.js?v=5",
+      "./js/texts.js": "./js/texts.js?v=5",
+      "./js/tour-models.js": "./js/tour-models.js?v=5",
+      "./js/tour-path.js": "./js/tour-path.js?v=5",
+      "./js/tour.js": "./js/tour.js?v=5",
+      "./js/ui.js": "./js/ui.js?v=5",
+      "./js/walkers.js": "./js/walkers.js?v=5"
     }
   }
   </script>
@@ -127,6 +130,7 @@
       <button type="button" id="settings-button" class="btn"><span data-icon="settings"></span> Einstellungen</button>
       <button type="button" id="trade-button" class="btn"><span data-icon="trade"></span> Handel</button>
     </div>
+    <button type="button" id="tour-button" class="btn"><span data-icon="tour"></span> 3D-Rundgang</button>
     <button type="button" id="restart-button" class="btn btn-danger"><span data-icon="restart"></span> <span id="restart-label">Mission neu starten</span></button>
     <button type="button" id="missions-button" class="btn"><span data-icon="missions"></span> Missionen</button>
     <form method="dialog"><button class="btn btn-primary btn-wide" autofocus>Weiterbauen</button></form>
@@ -167,6 +171,16 @@
     <form method="dialog" class="modal-foot"><button class="btn btn-primary btn-wide">Fertig</button></form>
   </dialog>
 
+  <!-- Vollbild; Inhalt und Ablauf: js/tour.js, wird erst beim Öffnen geladen -->
+  <dialog id="tour-modal" class="tour" aria-label="Rundgang durch die Stadt">
+    <div class="tour-view" data-tour="view"></div>
+    <div class="tour-bar">
+      <p class="tour-text" role="status"><strong data-tour="title"></strong><span data-tour="text"></span></p>
+      <button type="button" class="btn" data-tour="pause" aria-label="Pause" data-icon="pause"></button>
+      <button type="button" class="btn" data-tour="close" aria-label="Rundgang schließen" data-icon="close"></button>
+    </div>
+  </dialog>
+
   <dialog id="victory-modal" class="modal" aria-labelledby="victory-title">
     <h2 id="victory-title">Ziel erreicht!</h2>
     <p id="victory-text"></p>
@@ -193,6 +207,6 @@
     mountIcons(document);
     for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
   </script>
-  <script type="module" src="./js/main.js?v=4"></script>
+  <script type="module" src="./js/main.js?v=5"></script>
 </body>
 </html>
