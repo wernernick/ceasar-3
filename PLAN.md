@@ -136,7 +136,7 @@ Fertig. Für die nächsten Pakete:
   Startfenster in `FREE` (config.js). Neue Zielarten `trade` und `grain`; `goalStatus()`
   liefert Namen und Zahlen wie bisher. Der Startwert `seed` kommt von Paket 5.
 - `advice()` gibt immer genau einen Rat. `tool` kann auch `'demolish'` sein. Ohne `tool`
-  gibt es nichts zu bauen: warten, sparen oder im Hafen umstellen (`buy-grain`,
+  gibt es nichts zu bauen: warten, sparen, Platz schaffen (`hungry`) oder im Hafen umstellen (`buy-grain`,
   `buy-pottery`, `sell-pottery`, `sell-clay`; `building` ist dann der Hafen). Nach
   Umbau und Monatswechsel aufrufen, nicht je Frame (große Stadt: um 10 ms).
 - Neues Ereignis `storm` (Unwetter): Es braucht ein eigenes Zeichen. Es gleicht die
