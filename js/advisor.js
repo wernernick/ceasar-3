@@ -384,11 +384,13 @@ export function advice(city, info, level) {
 
   function moreGoods(need, reason) {
     const monthly = (type) => count(type) * PRODUCTION[type].amount / PRODUCTION[type].months;
-    if (count('claypit') === 0 && !hasSpot('claypit')) {
+    const morePits = count('claypit') === 0 || (monthly('claypit') < need && count('claypit') <= count('pottery'));
+    if (morePits && !hasSpot('claypit')) {
       if (count('harbour') === 0) return hasSpot('harbour') ? staffed('harbour', `${reason} Ein Hafen kann es einkaufen.`) : null;
+      if (city.trade.pottery !== 'none') return null;   // kauft schon ein oder verkauft für ein Handelsziel
       return say('buy-pottery', `${reason} Stelle im Hafen Geschirr auf Einkauf.`, { building: port().id });
     }
-    if (count('claypit') === 0 || (monthly('claypit') < need && count('claypit') <= count('pottery'))) {
+    if (morePits) {
       return staffed('claypit', `${reason} Grabe am Wasser Ton.`);
     }
     if (monthly('pottery') < need || count('pottery') === 0) {
