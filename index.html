@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Colonia Aurelia</title>
+  <meta name="description" content="Baue eine römische Stadt – Aufbauspiel für das Handy.">
+  <meta name="theme-color" content="#2b2118">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Aurelia">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%237a2e22'/%3E%3Cpath%20d='M7%208h18M10%208v16M16%208v16M22%208v16M7%2024h18'%20stroke='%23f2e6cc'%20stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="hud">
+      <div class="stat" title="Denare"><span data-icon="money"></span><output id="money">0</output></div>
+      <div class="stat" title="Einwohner"><span data-icon="people"></span><output id="population">0</output></div>
+      <div class="stat" title="Monat"><span data-icon="calendar"></span><output id="month">0</output></div>
+      <button type="button" id="goals-button" class="btn"><span data-icon="goals"></span> Ziele <span id="goals-count"></span></button>
+    </header>
+
+    <main class="map-wrap">
+      <canvas id="map" aria-label="Stadtkarte"></canvas>
+
+      <div class="speed" role="group" aria-label="Tempo">
+        <button type="button" class="btn" data-speed="0" aria-label="Pause" data-icon="pause"></button>
+        <button type="button" class="btn" data-speed="1" aria-label="Normal" data-icon="play"></button>
+        <button type="button" class="btn" data-speed="3" aria-label="Schnell" data-icon="fast"></button>
+        <progress id="month-progress" max="1" value="0" aria-label="Fortschritt im Monat"></progress>
+      </div>
+
+      <div id="warning" class="warning" role="alert" hidden><span data-icon="warning"></span><span id="warning-text"></span></div>
+      <div id="toast" class="toast" role="status" hidden></div>
+
+      <section id="info" class="info" aria-live="polite" hidden>
+        <div class="info-head">
+          <h2 id="info-title"></h2>
+          <button type="button" id="info-close" class="btn" aria-label="Schließen" data-icon="close"></button>
+        </div>
+        <p id="info-text"></p>
+        <dl id="info-rows" class="rows"></dl>
+        <ul id="info-problems" class="problems"></ul>
+        <div id="info-actions" class="btn-row" hidden>
+          <button type="button" id="info-cancel" class="btn">Abbrechen</button>
+          <button type="button" id="info-confirm" class="btn btn-primary">Bauen</button>
+        </div>
+      </section>
+    </main>
+
+    <nav id="tools" class="tools" aria-label="Bauen">
+      <button type="button" class="tool" data-tool="look" aria-pressed="true"><canvas data-paint="look"></canvas><span class="tool-name">Ansehen</span><span class="tool-cost"></span></button>
+      <button type="button" class="tool" data-tool="demolish" aria-pressed="false"><canvas data-paint="demolish"></canvas><span class="tool-name">Abriss</span><span class="tool-cost"></span></button>
+      <button type="button" class="tool" data-tool="road" aria-pressed="false"><canvas data-paint="road"></canvas><span class="tool-name">Straße</span><span class="tool-cost">4</span></button>
+      <button type="button" class="tool" data-tool="house" aria-pressed="false"><canvas data-paint="house"></canvas><span class="tool-name">Wohnplatz</span><span class="tool-cost">15</span></button>
+      <button type="button" class="tool" data-tool="well" aria-pressed="false"><canvas data-paint="well"></canvas><span class="tool-name">Brunnen</span><span class="tool-cost">40</span></button>
+      <button type="button" class="tool" data-tool="farm" aria-pressed="false"><canvas data-paint="farm"></canvas><span class="tool-name">Weizenhof</span><span class="tool-cost">150</span></button>
+      <button type="button" class="tool" data-tool="granary" aria-pressed="false"><canvas data-paint="granary"></canvas><span class="tool-name">Speicher</span><span class="tool-cost">160</span></button>
+      <button type="button" class="tool" data-tool="market" aria-pressed="false"><canvas data-paint="market"></canvas><span class="tool-name">Markt</span><span class="tool-cost">120</span></button>
+      <button type="button" class="tool" data-tool="forum" aria-pressed="false"><canvas data-paint="forum"></canvas><span class="tool-name">Forum</span><span class="tool-cost">200</span></button>
+      <button type="button" class="tool" data-tool="temple" aria-pressed="false"><canvas data-paint="temple"></canvas><span class="tool-name">Tempel</span><span class="tool-cost">300</span></button>
+      <button type="button" class="tool" data-tool="claypit" aria-pressed="false"><canvas data-paint="claypit"></canvas><span class="tool-name">Tongrube</span><span class="tool-cost">140</span></button>
+      <button type="button" class="tool" data-tool="pottery" aria-pressed="false"><canvas data-paint="pottery"></canvas><span class="tool-name">Töpferei</span><span class="tool-cost">180</span></button>
+      <button type="button" class="tool" data-tool="garden" aria-pressed="false"><canvas data-paint="garden"></canvas><span class="tool-name">Garten</span><span class="tool-cost">25</span></button>
+    </nav>
+  </div>
+
+  <!-- Ziele, Vorräte, Neustart -->
+  <dialog id="goals-modal" class="modal" aria-labelledby="goals-title">
+    <h2 id="goals-title">Ziele</h2>
+    <p id="goals-text"></p>
+    <ul id="goals-list" class="goals"></ul>
+    <h3>Stadt</h3>
+    <dl class="rows">
+      <dt><span data-icon="grain"></span> Getreide</dt><dd id="stock-grain">0</dd>
+      <dt><span data-icon="clay"></span> Ton</dt><dd id="stock-clay">0</dd>
+      <dt><span data-icon="pottery"></span> Geschirr</dt><dd id="stock-pottery">0</dd>
+      <dt>Arbeiter / Stellen</dt><dd id="stat-workers">0 / 0</dd>
+      <dt>Steuern je Monat</dt><dd id="stat-taxes">0</dd>
+      <dt>Unterhalt je Monat</dt><dd id="stat-upkeep">0</dd>
+    </dl>
+    <button type="button" id="restart-button" class="btn btn-danger"><span data-icon="restart"></span> Mission neu starten</button>
+    <button type="button" id="missions-button" class="btn"><span data-icon="missions"></span> Missionen</button>
+    <form method="dialog"><button class="btn btn-primary btn-wide" autofocus>Weiterbauen</button></form>
+  </dialog>
+
+  <dialog id="missions-modal" class="modal" aria-labelledby="missions-title">
+    <h2 id="missions-title">Colonia Aurelia</h2>
+    <p>Wähle eine Mission.</p>
+    <ul id="mission-list" class="missions"></ul>
+  </dialog>
+
+  <dialog id="victory-modal" class="modal" aria-labelledby="victory-title">
+    <h2 id="victory-title">Ziel erreicht!</h2>
+    <p id="victory-text"></p>
+    <form method="dialog" class="btn-row">
+      <button class="btn" value="stay">Weiterbauen</button>
+      <button class="btn btn-primary" value="missions">Missionen</button>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-modal" class="modal" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Bist du sicher?</h2>
+    <p id="confirm-text"></p>
+    <form method="dialog" class="btn-row">
+      <button class="btn" value="cancel">Abbrechen</button>
+      <button class="btn btn-danger" value="ok">Ja</button>
+    </form>
+  </dialog>
+
+  <noscript><p class="noscript">Colonia Aurelia braucht JavaScript.</p></noscript>
+
+  <script type="module">
+    import { mountIcons } from './js/icons.js';
+    import { paintIcon } from './js/render.js';
+    mountIcons(document);
+    for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

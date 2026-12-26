@@ -1,0 +1,225 @@
+/* Colonia Aurelia – Hochformat zuerst, ab 360 px. */
+
+:root {
+  color-scheme: dark;
+  --bg: #2b2118;
+  --panel: #3a2c20;
+  --line: #6d5536;
+  --text: #f2e6cc;
+  --muted: #c4ae88;
+  --red: #a8392a;
+  --gold: #e8c45a;
+  --good: #a9d98a;
+  --tap: 44px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+h2 { font-family: Georgia, "Times New Roman", serif; font-size: 19px; }
+h3 { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+output, dd, .tool-cost { font-variant-numeric: tabular-nums; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+
+.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[data-icon] { display: inline-flex; align-items: center; justify-content: center; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  white-space: nowrap;
+}
+.btn-primary { background: #6f7d2f; border-color: #a9b95a; }
+.btn-danger { background: var(--red); border-color: #e08a70; }
+.btn-wide { width: 100%; }
+.btn-row { display: flex; gap: 8px; }
+.btn-row .btn { flex: 1; }
+
+/* ---------- Aufbau ---------- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--panel);
+  border-bottom: 2px solid var(--line);
+}
+.stat { display: flex; align-items: center; gap: 4px; font-weight: 700; white-space: nowrap; }
+.stat [data-icon] { color: var(--gold); }
+.stat.is-low { color: #ff9c84; }
+.hud .btn { padding: 0 8px; }
+
+.map-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* Gesten auf der Karte verarbeitet das Spiel selbst. */
+#map { display: block; width: 100%; height: 100%; touch-action: none; }
+
+.speed { position: absolute; top: 8px; right: 8px; display: grid; grid-template-columns: repeat(3, var(--tap)); gap: 4px; }
+.speed .btn { padding: 0; }
+.speed .btn[aria-pressed="true"] { background: var(--gold); color: #33240f; }
+.speed progress { grid-column: 1 / -1; width: 100%; height: 5px; accent-color: var(--gold); }
+
+.warning {
+  position: absolute;
+  top: 66px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(168, 57, 42, .95);
+  font-size: 13px;
+  pointer-events: none;
+}
+.toast {
+  position: absolute;
+  z-index: 3;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(30, 20, 12, .94);
+  border: 1px solid var(--line);
+  text-align: center;
+  pointer-events: none;
+}
+.info {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  max-width: 440px;
+  max-height: 60%;
+  overflow-y: auto;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(58, 44, 32, .96);
+  font-size: 13px;
+}
+.info > * { flex: none; }
+.info-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.info p:empty { display: none; }
+.rows { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.rows:empty { display: none; }
+.rows dt { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.rows dd { text-align: right; }
+.problems { list-style: none; display: flex; flex-direction: column; gap: 4px; color: #ffbfa8; }
+.problems:empty { display: none; }
+
+/* ---------- Bauleiste: zwei Reihen, seitlich schiebbar ---------- */
+
+.tools {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 66px);
+  grid-auto-columns: 68px;
+  gap: 4px;
+  padding: 6px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-top: 2px solid var(--line);
+  scrollbar-width: none;
+}
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  line-height: 1.1;
+}
+.tool canvas { width: 34px !important; height: 34px !important; }
+.tool-name { font-size: 11px; }
+.tool-cost { font-size: 10px; color: var(--gold); min-height: 11px; }
+.tool[aria-pressed="true"] { border-color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold); }
+.tool.is-unaffordable .tool-cost { color: #ff8a70; }
+.tool.is-unaffordable canvas { opacity: .4; }
+
+/* ---------- Dialoge ---------- */
+
+.modal {
+  margin: auto;
+  width: min(380px, 100% - 20px);
+  max-height: calc(100% - 20px);
+  padding: 16px;
+  overflow-y: auto;
+  color: var(--text);
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+}
+.modal[open] { display: flex; flex-direction: column; gap: 10px; }
+.modal > * { flex: none; }
+.modal::backdrop { background: rgba(15, 8, 3, .72); }
+.goals, .missions { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.goals li { display: flex; justify-content: space-between; gap: 10px; }
+.goals li.is-done { color: var(--good); }
+/* Je Mission: <li><button class="mission"><strong>Name</strong><span>Stand</span></button></li> */
+.mission {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.mission span { font-size: 12px; color: var(--muted); }
+.noscript { position: fixed; inset: 0; display: grid; place-content: center; background: var(--bg); }
+
+/* ---------- Kleine Telefone: nur eine Reihe ---------- */
+@media (max-height: 700px) {
+  .tools { grid-template-rows: 62px; }
+}
+/* ---------- Desktop ---------- */
+@media (min-width: 900px) {
+  .app { max-width: 1200px; margin: 0 auto; }
+}
