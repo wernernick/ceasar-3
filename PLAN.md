@@ -213,6 +213,7 @@ Fertig (`tour.js`, dazu `tour-path.js` mit dem Weg und `tour-models.js` mit den 
   `const { openTour } = await import('./tour.js'); openTour(modals.tour, state.city, game.info);`
   Schlägt das Laden fehl (kein Netz), einen Toast zeigen. Mehr ist nicht nötig: Öffnen,
   Schließen und Hinweise ohne Straße oder WebGL 2 erledigt `openTour()`.
+- Angeschlossen in `ui.js`; während des Ladens steht die Stadt schon still.
 - Ist die Darstellung zu langsam, verringert der Rundgang selbst die Auflösung.
 
 ### Zusätzliche Prüfpunkte für Thread Q

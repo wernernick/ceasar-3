@@ -47,6 +47,7 @@ export function createUI(game) {
     goals: $('goals-modal'), missions: $('missions-modal'),
     victory: $('victory-modal'), confirm: $('confirm-modal'),
     start: $('start-modal'), settings: $('settings-modal'), trade: $('trade-modal'),
+    tour: $('tour-modal'),
   };
 
   let tool = 'look';
@@ -57,9 +58,10 @@ export function createUI(game) {
   let adviceTimer = 0;
   let currentAdvice = null;
   let confirmAction = null;
+  let tourLoading = false;
   let startAction = null;    // was „Starten“ im Startfenster auslöst
 
-  const blocked = () => Object.values(modals).some((m) => m.open);
+  const blocked = () => tourLoading || Object.values(modals).some((m) => m.open);
 
   function toast(text, ms = 2600) {
     const el = $('toast');
@@ -661,6 +663,23 @@ export function createUI(game) {
   }
   $('trade-button').addEventListener('click', openTrade);
   $('info-trade').addEventListener('click', openTrade);
+
+  /** Der Rundgang ist groß und wird erst jetzt geladen; bis dahin steht die Stadt schon still. */
+  $('tour-button').addEventListener('click', async () => {
+    if (tourLoading) return;
+    modals.goals.close();
+    toast('Der Rundgang wird vorbereitet …');
+    tourLoading = true;
+    let tour = null;
+    try {
+      tour = await import('./tour.js');
+    } catch {
+      toast('Der Rundgang ließ sich nicht laden. Prüfe die Verbindung und versuche es noch einmal.', 5000);
+    } finally {
+      tourLoading = false;
+    }
+    tour?.openTour(modals.tour, state.city, game.info);
+  });
 
   // Tipp neben ein Fenster schließt es.
   for (const modal of Object.values(modals)) {

@@ -312,6 +312,7 @@ button:disabled { opacity: .45; cursor: default; }
 .switch[aria-checked="true"]::after { content: "an"; background: #6f7d2f; border-color: #a9b95a; color: var(--text); text-align: left; }
 .goals, .missions { list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .goals li { display: flex; justify-content: space-between; gap: 10px; }
+.goals li span:last-child { flex: none; }
 .goals li.is-done { color: var(--good); }
 /* Je Mission: <li><button class="mission"><strong>Name</strong><span>Stand</span></button></li> */
 .mission {
