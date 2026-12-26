@@ -2,7 +2,7 @@
 // ändert nichts, wird nicht gespeichert und beeinflusst die Simulation nicht.
 //
 //   const crowd = createWalkers()
-//   crowd.sync(city, info)    vor dem Zeichnen; baut das Wegenetz nur bei Umbau neu
+//   crowd.sync(city, info)    vor dem Zeichnen; plant nur neu, wenn info neu ist
 //   crowd.step(dt)            dt in Spielsekunden (0 = stehen)
 //   crowd.list                [{ x, y, kind, load, dx, dy, phase }] in Kartenfeldern
 //   crowd.clear()
@@ -20,12 +20,14 @@ const ROUTES = [
   ['farm', 'granary', 'grain'], ['granary', 'market', 'grain'],
   ['claypit', 'pottery', 'clay'], ['pottery', 'market', 'pots'],
 ];
+/** Wege vom und zum Hafen: Ware -> [Herkunft beim Verkauf, Ziel beim Kauf, Last]. */
+const SHIPPING = { grain: ['granary', 'granary', 'grain'], clay: ['claypit', 'pottery', 'clay'], pottery: ['pottery', 'market', 'pots'] };
 /** Dienstgänger, die in der Nähe ihres Gebäudes umherlaufen. */
-const SERVICES = { market: 'vendor', forum: 'collector', temple: 'priest', well: 'bearer' };
+const SERVICES = { market: 'vendor', forum: 'collector', temple: 'priest', well: 'bearer', baths: 'bather', theatre: 'actor' };
 
 export function createWalkers(random = Math.random) {
   const list = [];
-  let key = '';
+  let known = null;              // zuletzt verplante Auswertung
   let size = 0;
   let index = [];
   let jobs = [];                 // gewünschte Figuren: { id, make() }
@@ -84,13 +86,17 @@ export function createWalkers(random = Math.random) {
     const busy = (b) => info.buildings.get(b.id)?.active;
     const byType = (type) => city.buildings.filter((b) => b.type === type);
 
-    for (const [fromType, toType, load] of ROUTES) {
+    const shipping = Object.entries(SHIPPING).flatMap(([good, [source, target, load]]) => {
+      if (city.trade?.[good] === 'sell') return [[source, 'harbour', load]];
+      return city.trade?.[good] === 'buy' ? [['harbour', target, load]] : [];
+    });
+    for (const [fromType, toType, load] of [...shipping, ...ROUTES]) {
       const targets = byType(toType).filter(busy).flatMap(doors);
       if (!targets.length) continue;
       for (const b of byType(fromType).filter(busy)) {
         const path = route(doors(b), targets);
         if (path && path.length > 1) {
-          jobs.push({ id: `c${b.id}`, kind: load + fromType, make: (id) => walker(id, 'carrier', path, { load }) });
+          jobs.push({ id: `c${b.id}${toType}${load}`, kind: load + fromType, make: (id) => walker(id, 'carrier', path, { load }) });
         }
       }
     }
@@ -135,10 +141,8 @@ export function createWalkers(random = Math.random) {
   }
 
   function sync(city, info) {
-    if (!info) return;
-    const next = `${city.levelId}|${city.map.size}|${city.nextId}|${city.buildings.length}|${city.month}`;
-    if (next === key) return;
-    key = next;
+    if (!info || info === known) return;
+    known = info;
     size = city.map.size;
     index = createIndex(city);
     plan(city, info);
@@ -206,6 +210,6 @@ export function createWalkers(random = Math.random) {
     list,
     sync,
     step,
-    clear() { list.length = 0; jobs = []; key = ''; },
+    clear() { list.length = 0; jobs = []; known = null; },
   };
 }

@@ -15,20 +15,24 @@
   <!-- Version: Bei jeder Veröffentlichung ALLE ?v=… in dieser Datei auf dieselbe neue
        Zahl setzen und neue Module in die Import-Map eintragen. Sonst mischt der
        Browser-Cache alte und neue Dateien. -->
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
   <script type="importmap">
   {
     "imports": {
-      "./js/config.js": "./js/config.js?v=3",
-      "./js/engine.js": "./js/engine.js?v=3",
-      "./js/icons.js": "./js/icons.js?v=3",
-      "./js/levels.js": "./js/levels.js?v=3",
-      "./js/render.js": "./js/render.js?v=3",
-      "./js/sprites.js": "./js/sprites.js?v=3",
-      "./js/state.js": "./js/state.js?v=3",
-      "./js/texts.js": "./js/texts.js?v=3",
-      "./js/ui.js": "./js/ui.js?v=3",
-      "./js/walkers.js": "./js/walkers.js?v=3"
+      "./js/advisor.js": "./js/advisor.js?v=4",
+      "./js/config.js": "./js/config.js?v=4",
+      "./js/engine.js": "./js/engine.js?v=4",
+      "./js/icons.js": "./js/icons.js?v=4",
+      "./js/levels.js": "./js/levels.js?v=4",
+      "./js/panels.js": "./js/panels.js?v=4",
+      "./js/render.js": "./js/render.js?v=4",
+      "./js/signs.js": "./js/signs.js?v=4",
+      "./js/sound.js": "./js/sound.js?v=4",
+      "./js/sprites.js": "./js/sprites.js?v=4",
+      "./js/state.js": "./js/state.js?v=4",
+      "./js/texts.js": "./js/texts.js?v=4",
+      "./js/ui.js": "./js/ui.js?v=4",
+      "./js/walkers.js": "./js/walkers.js?v=4"
     }
   }
   </script>
@@ -52,8 +56,21 @@
         <progress id="month-progress" max="1" value="0" aria-label="Fortschritt im Monat"></progress>
       </div>
 
-      <div id="warning" class="warning" role="alert" hidden><span data-icon="warning"></span><span id="warning-text"></span></div>
-      <div id="toast" class="toast" role="status" hidden></div>
+      <div class="corner">
+        <button type="button" id="undo-button" class="btn" aria-label="Rückgängig" data-icon="undo" disabled></button>
+        <button type="button" id="sound-button" class="btn" aria-label="Ton" aria-pressed="true" data-icon="sound-on"></button>
+      </div>
+
+      <div class="notices">
+        <div id="warning" class="warning" role="alert" hidden><span data-icon="warning"></span><span id="warning-text"></span></div>
+        <div id="events" class="events" hidden></div>
+        <div id="toast" class="toast" role="status" hidden></div>
+      </div>
+
+      <div id="advisor" class="advisor" hidden>
+        <button type="button" id="advisor-go" class="advisor-go"><span data-icon="advisor"></span><span id="advisor-text"></span></button>
+        <button type="button" id="advisor-close" class="btn" aria-label="Berater ausblenden" data-icon="close"></button>
+      </div>
 
       <section id="info" class="info" aria-live="polite" hidden>
         <div class="info-head">
@@ -63,6 +80,7 @@
         <p id="info-text"></p>
         <dl id="info-rows" class="rows"></dl>
         <ul id="info-problems" class="problems"></ul>
+        <button type="button" id="info-trade" class="btn" hidden><span data-icon="trade"></span> Handel einstellen</button>
         <div id="info-actions" class="btn-row" hidden>
           <button type="button" id="info-cancel" class="btn">Abbrechen</button>
           <button type="button" id="info-confirm" class="btn btn-primary">Bauen</button>
@@ -81,6 +99,9 @@
       <button type="button" class="tool" data-tool="market" aria-pressed="false"><canvas data-paint="market"></canvas><span class="tool-name">Markt</span><span class="tool-cost">120</span></button>
       <button type="button" class="tool" data-tool="forum" aria-pressed="false"><canvas data-paint="forum"></canvas><span class="tool-name">Forum</span><span class="tool-cost">200</span></button>
       <button type="button" class="tool" data-tool="temple" aria-pressed="false"><canvas data-paint="temple"></canvas><span class="tool-name">Tempel</span><span class="tool-cost">300</span></button>
+      <button type="button" class="tool" data-tool="baths" aria-pressed="false"><canvas data-paint="baths"></canvas><span class="tool-name">Therme</span><span class="tool-cost">350</span></button>
+      <button type="button" class="tool" data-tool="theatre" aria-pressed="false"><canvas data-paint="theatre"></canvas><span class="tool-name">Theater</span><span class="tool-cost">450</span></button>
+      <button type="button" class="tool" data-tool="harbour" aria-pressed="false"><canvas data-paint="harbour"></canvas><span class="tool-name">Hafen</span><span class="tool-cost">300</span></button>
       <button type="button" class="tool" data-tool="claypit" aria-pressed="false"><canvas data-paint="claypit"></canvas><span class="tool-name">Tongrube</span><span class="tool-cost">140</span></button>
       <button type="button" class="tool" data-tool="pottery" aria-pressed="false"><canvas data-paint="pottery"></canvas><span class="tool-name">Töpferei</span><span class="tool-cost">180</span></button>
       <button type="button" class="tool" data-tool="garden" aria-pressed="false"><canvas data-paint="garden"></canvas><span class="tool-name">Garten</span><span class="tool-cost">25</span></button>
@@ -97,10 +118,15 @@
       <dt><span data-icon="grain"></span> Getreide</dt><dd id="stock-grain">0</dd>
       <dt><span data-icon="clay"></span> Ton</dt><dd id="stock-clay">0</dd>
       <dt><span data-icon="pottery"></span> Geschirr</dt><dd id="stock-pottery">0</dd>
+      <dt><span data-icon="trade"></span> Handel je Monat</dt><dd id="stat-trade">0</dd>
       <dt>Arbeiter / Stellen</dt><dd id="stat-workers">0 / 0</dd>
       <dt>Steuern je Monat</dt><dd id="stat-taxes">0</dd>
       <dt>Unterhalt je Monat</dt><dd id="stat-upkeep">0</dd>
     </dl>
+    <div class="btn-row">
+      <button type="button" id="settings-button" class="btn"><span data-icon="settings"></span> Einstellungen</button>
+      <button type="button" id="trade-button" class="btn"><span data-icon="trade"></span> Handel</button>
+    </div>
     <button type="button" id="restart-button" class="btn btn-danger"><span data-icon="restart"></span> Mission neu starten</button>
     <button type="button" id="missions-button" class="btn"><span data-icon="missions"></span> Missionen</button>
     <form method="dialog"><button class="btn btn-primary btn-wide" autofocus>Weiterbauen</button></form>
@@ -108,8 +134,36 @@
 
   <dialog id="missions-modal" class="modal" aria-labelledby="missions-title">
     <h2 id="missions-title">Colonia Aurelia</h2>
-    <p>Wähle eine Mission.</p>
+    <button type="button" id="free-button" class="mission mission-free"><strong><span data-icon="free"></span> Freies Spiel</strong><span id="free-status">Ohne Ziele, auf einer eigenen Karte</span></button>
+    <h3>Missionen</h3>
     <ul id="mission-list" class="missions"></ul>
+  </dialog>
+
+  <!-- Vor dem Start: Schwierigkeit, Ereignisse, im freien Spiel auch die Karte -->
+  <dialog id="start-modal" class="modal" aria-labelledby="start-title">
+    <h2 id="start-title"></h2>
+    <p id="start-text"></p>
+    <div id="start-form"></div>
+    <div class="btn-row modal-foot">
+      <button type="button" id="start-cancel" class="btn">Zurück</button>
+      <button type="button" id="start-confirm" class="btn btn-primary">Starten</button>
+    </div>
+  </dialog>
+
+  <dialog id="settings-modal" class="modal" aria-labelledby="settings-title">
+    <h2 id="settings-title">Einstellungen</h2>
+    <button type="button" id="sound-switch" class="switch" role="switch" aria-checked="true">Ton</button>
+    <button type="button" id="guide-switch" class="switch" role="switch" aria-checked="true">Berater</button>
+    <h3>Diese Stadt</h3>
+    <div id="settings-form"></div>
+    <form method="dialog" class="modal-foot"><button class="btn btn-primary btn-wide">Fertig</button></form>
+  </dialog>
+
+  <dialog id="trade-modal" class="modal" aria-labelledby="trade-title">
+    <h2 id="trade-title">Handel im Hafen</h2>
+    <p id="trade-text"></p>
+    <div id="trade-form"></div>
+    <form method="dialog" class="modal-foot"><button class="btn btn-primary btn-wide">Fertig</button></form>
   </dialog>
 
   <dialog id="victory-modal" class="modal" aria-labelledby="victory-title">
@@ -138,6 +192,6 @@
     mountIcons(document);
     for (const el of document.querySelectorAll('[data-paint]')) paintIcon(el, el.dataset.paint);
   </script>
-  <script type="module" src="./js/main.js?v=3"></script>
+  <script type="module" src="./js/main.js?v=4"></script>
 </body>
 </html>

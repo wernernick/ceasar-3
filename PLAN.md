@@ -159,6 +159,28 @@ Fertig. Für die nächsten Pakete:
 - `sound.js`: kurze, selbst erzeugte Klänge (WebAudio, keine Dateien): bauen, abreißen,
   Aufstieg, Ereignis, Sieg. Erst nach der ersten Berührung starten (iPhone).
 
+Fertig. Für Paket 5 (neue Module `panels.js`, `signs.js`, `sound.js`; alles ist gebaut, aber
+noch nicht angeschlossen):
+- `render.js`: Nach jeder Änderung an der Stadt (auch Handel und Regler) `game.changed()`
+  aufrufen; `draw()` erkennt Neues nur am neuen `info`-Objekt. `view.tick()` weiter je Frame
+  aufrufen, auch mit 0: Nach dem Zoomen wird das Bild erst dadurch wieder scharf.
+- Karte: `#undo-button` (`disabled` nach `undoInfo()`), `#sound-button` (`setIcon()` mit
+  `sound-on`/`sound-off`, `aria-pressed`), `#events` mit `renderEvents()` und
+  `eventsRunning()`, `#advisor` mit `#advisor-text`, `#advisor-go` (`disabled` ohne
+  `tool` und `building`) und `#advisor-close`. Der Berater weicht dem Infofeld von selbst.
+- `#info-trade` nur bei einem gewählten Hafen zeigen. `#stat-trade` ist Erlös minus Kosten.
+- Fenster `#start-modal`, `#settings-modal`, `#trade-modal` in `modals` aufnehmen, sonst läuft
+  die Zeit weiter. Inhalt aus `createSettingsForm()` und `createTradeForm()`; für den Start eine
+  Kopie von `state.prefs.city` übergeben. Knöpfe: `#settings-button`, `#trade-button`,
+  `#free-button` mit `#free-status`, `#start-confirm`, `#start-cancel`, `#sound-switch`,
+  `#guide-switch` (`setSwitch()`).
+- Ohne Ziele (freies Spiel) steht am Zielknopf „0/0“, und „Mission neu starten“ passt nicht.
+- `sound.js`: `createSound(state.prefs.sound)` beim Start; `setEnabled()` direkt im Klick.
+- Querformat: Infofeld und Berater liegen links unten, `reveal()` muss dort auch seitlich
+  ausweichen.
+- Zeit je Bild mit Figuren, Handy-Auflösung (DPR 3), Chromium ohne Grafikkarte: Stadt mit
+  762 Gebäuden 61 → 10 ms, mit 370 Gebäuden 55 → 16 ms.
+
 ### Paket 5 – Zusammenbau (`ui.js`, `main.js`)
 - Rückgängig (Geste als `stroke` übergeben), Berater mit Sprung zum Gebäude oder
   Werkzeug, Regler auch im laufenden Spiel, Ereignisse mit einem Tipp aus- und

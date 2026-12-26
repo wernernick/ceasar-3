@@ -1,4 +1,4 @@
-/* Colonia Aurelia – Hochformat zuerst, ab 360 px. */
+/* Colonia Aurelia – Hochformat zuerst, ab 360 px. Querformat am Ende, ab 568 × 320 px. */
 
 :root {
   color-scheme: dark;
@@ -93,45 +93,101 @@ button:disabled { opacity: .45; cursor: default; }
 }
 /* Bedienelemente schweben darüber. */
 .map-wrap > :not(canvas) { z-index: 1; }
-.map-wrap > .toast { z-index: 2; }
 .speed .btn, .info { box-shadow: 0 4px 14px rgba(20, 10, 2, .4); }
 .info { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 /* Gesten auf der Karte verarbeitet das Spiel selbst. */
 #map { display: block; width: 100%; height: 100%; touch-action: none; }
 
+/* Figuren und Zeichen liegen als eigene Ebenen genau auf der Karte. */
+.map-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.corner { position: absolute; top: 8px; left: 8px; display: flex; gap: 4px; }
+.corner .btn { padding: 0; box-shadow: 0 4px 14px rgba(20, 10, 2, .4); }
+.corner .btn[aria-pressed="false"] { color: var(--muted); }
+.corner .btn:disabled { opacity: 1; color: #7d6a4c; }
 .speed { position: absolute; top: 8px; right: 8px; display: grid; grid-template-columns: repeat(3, var(--tap)); gap: 4px; }
 .speed .btn { padding: 0; }
 .speed .btn[aria-pressed="true"] { background: var(--gold); color: #33240f; }
 .speed progress { grid-column: 1 / -1; width: 100%; height: 5px; accent-color: var(--gold); }
 
-.warning {
+/* Meldungen untereinander; nur die Ereignisse sind antippbar. */
+.notices {
   position: absolute;
   top: 66px;
   left: 8px;
   right: 8px;
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.warning {
+  display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 8px;
   padding: 6px 10px;
   border-radius: 10px;
   background: rgba(168, 57, 42, .95);
   font-size: 13px;
-  pointer-events: none;
 }
-.toast {
-  position: absolute;
-  top: 112px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100% - 24px);
-  padding: 8px 14px;
+.events { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+.event-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  padding: 0 12px 0 10px;
+  border: 1px solid #e08a70;
   border-radius: 999px;
+  background: rgba(122, 40, 28, .95);
+  font-size: 13px;
+}
+.event-chip.is-good { background: rgba(74, 90, 28, .95); border-color: #a9b95a; }
+.event-months { font-size: 11px; opacity: .85; }
+.toast {
+  align-self: center;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 18px;
   background: rgba(30, 20, 12, .94);
   border: 1px solid var(--line);
   text-align: center;
-  pointer-events: none;
 }
+/* Beraterzeile unten auf der Karte; ein offenes Infofeld nimmt ihren Platz ein. */
+.advisor {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  max-width: 440px;
+  margin: 0 auto;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(58, 44, 32, .94);
+  box-shadow: 0 4px 14px rgba(20, 10, 2, .4);
+}
+.advisor-go {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 6px 4px 6px 10px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+}
+.advisor-go .icon { color: var(--gold); }
+.advisor-go:disabled { opacity: 1; }
+.advisor .btn { border: 0; background: none; color: var(--muted); padding: 0; }
+.map-wrap > .info { z-index: 2; }
+.advisor:has(~ .info:not([hidden])) { display: none; }
 .info {
   position: absolute;
   left: 8px;
@@ -209,6 +265,51 @@ button:disabled { opacity: .45; cursor: default; }
 .modal[open] { display: flex; flex-direction: column; gap: 10px; }
 .modal > * { flex: none; }
 .modal::backdrop { background: rgba(15, 8, 3, .72); }
+/* Knöpfe bleiben sichtbar, auch wenn der Inhalt darüber scrollt. */
+.modal-foot { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); }
+.form { display: flex; flex-direction: column; gap: 14px; }
+.field-title { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.field-title .icon { color: var(--gold); }
+.field-note { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.choice { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.choice .btn { flex: 1 1 auto; padding: 0 6px; font-size: 13px; background: var(--bg); }
+.choice .btn[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #33240f; font-weight: 700; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* 16 px: darunter zoomt das iPhone beim Antippen in die Seite. */
+.select {
+  flex: none;
+  width: 124px;
+  min-height: var(--tap);
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.details summary { display: list-item; list-style-position: inside; padding: 12px 0; color: var(--gold); cursor: pointer; }
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  border: 0;
+  background: none;
+  font-weight: 700;
+}
+.switch::after {
+  content: "aus";
+  width: 64px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+.switch[aria-checked="true"]::after { content: "an"; background: #6f7d2f; border-color: #a9b95a; color: var(--text); text-align: left; }
 .goals, .missions { list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .goals li { display: flex; justify-content: space-between; gap: 10px; }
 .goals li.is-done { color: var(--good); }
@@ -226,6 +327,9 @@ button:disabled { opacity: .45; cursor: default; }
   background: var(--bg);
 }
 .mission span { font-size: 12px; color: var(--muted); }
+.mission-free { border-color: var(--gold); }
+.mission strong { display: flex; align-items: center; gap: 6px; }
+.mission strong span { color: var(--gold); }
 .noscript { position: fixed; inset: 0; display: grid; place-content: center; background: var(--bg); }
 
 /* ---------- Kleine Telefone: nur eine Reihe ---------- */
@@ -235,4 +339,40 @@ button:disabled { opacity: .45; cursor: default; }
 /* ---------- Desktop ---------- */
 @media (min-width: 900px) {
   .app { max-width: 1200px; margin: 0 auto; }
+}
+
+/* ---------- Querformat auf dem Telefon: Karte in voller Höhe, Werkzeuge rechts ---------- */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app { position: relative; flex-direction: row; }
+  .map-wrap { flex: 1; min-width: 0; }
+  .tools {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: 70px;
+    grid-auto-rows: 62px;
+    overflow: hidden auto;
+    border-top: 0;
+    border-left: 2px solid var(--line);
+  }
+  .hud {
+    position: absolute;
+    z-index: 3;
+    top: calc(env(safe-area-inset-top) + 8px);
+    left: calc(env(safe-area-inset-left) + 8px);
+    gap: 10px;
+    padding: 0 0 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(58, 44, 32, .94);
+    font-size: 14px;
+  }
+  .hud .btn { border-width: 0 0 0 1px; border-radius: 0 9px 9px 0; }
+  .corner { top: 60px; }
+  .notices { top: 60px; left: 108px; }
+  .advisor { max-width: 400px; margin: 0; right: auto; }
+  .info { right: auto; width: min(340px, 100% - 16px); max-height: calc(100% - 68px); margin: 0; }
+  .modal { width: min(560px, 100% - 20px); }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 720px) {
+  .tools { grid-template-columns: repeat(2, 70px); }
 }

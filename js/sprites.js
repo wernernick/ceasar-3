@@ -281,6 +281,8 @@ function house(c, level, empty, seed) {
     tree(c, 0.3, 0.74, 2, 0.36);
     return;
   }
+  if (level === 5) return domus(c);
+  if (level >= 6) return palace(c);
   plot(c, 1, '#d8cdb0', 0.01);
   box(c, 0.04, 0.04, 0.96, 0.34, 0, 0.62, '#f8f0da', '#d6c8a6');
   for (const u of [0.14, 0.36, 0.58, 0.8]) opening(c, 'l', u, 0.34, 0.08, 0.3, 0.48, '#56708a');
@@ -298,7 +300,193 @@ function house(c, level, empty, seed) {
   line(c, [P(0.34, 0.96, 0.33), P(0.97, 0.96, 0.33)], '#f6eedb', 5);
 }
 
+/** Kuppel auf Höhe z, r in Feldern. */
+function dome(c, u, v, z, r, color, dark) {
+  const [x, y] = P(u, v, z);
+  const w = r * 70;
+  c.beginPath();
+  c.ellipse(x, y, w, w * 0.92, 0, Math.PI, TAU);
+  c.ellipse(x, y, w, w / 2, 0, 0, Math.PI);
+  const light = c.createLinearGradient(x - w, 0, x + w, 0);
+  light.addColorStop(0, color);
+  light.addColorStop(0.4, '#f7ead0');
+  light.addColorStop(1, dark);
+  c.fillStyle = light;
+  c.fill();
+  c.strokeStyle = 'rgba(60,35,15,.4)';
+  c.lineWidth = 1;
+  c.stroke();
+  for (const k of [-0.6, -0.2, 0.25, 0.65]) {
+    c.beginPath();
+    c.ellipse(x, y, Math.abs(k) * w, w * 0.92, 0, k < 0 ? Math.PI : -Math.PI / 2, k < 0 ? 1.5 * Math.PI : 0);
+    c.strokeStyle = 'rgba(80,45,20,.22)';
+    c.stroke();
+  }
+  oval(c, x, y - w * 0.92, 4, 2.6, dark);
+}
+
+/** Domus: zwei Geschosse um einen Säulenhof mit Wasserbecken. */
+function domus(c) {
+  plot(c, 1, '#ddd0ae', 0.01);
+  box(c, 0.03, 0.03, 0.97, 0.36, 0, 0.92, '#f6e3c2', '#d2b88f');
+  box(c, 0.03, 0.03, 0.972, 0.362, 0.44, 0.5, '#a8452f', '#8a3726');
+  for (const u of [0.12, 0.34, 0.56, 0.78]) {
+    opening(c, 'l', u, 0.36, 0.09, 0.58, 0.78, '#4f6a86');
+    opening(c, 'l', u, 0.36, 0.09, 0.16, 0.36, '#4f6a86');
+  }
+  opening(c, 'r', 0.14, 0.97, 0.1, 0.58, 0.78, '#41586f');
+  gable(c, 0, 0, 1, 0.39, 0.92, 0.26, TILE, '#f6e3c2');
+  box(c, 0.03, 0.36, 0.3, 0.97, 0, 0.56, '#f6e3c2', '#d2b88f');
+  opening(c, 'l', 0.11, 0.97, 0.12, 0, 0.32);
+  flat(c, 0, 0.34, 0.33, 1, '#a5462c', 0.56);
+  line(c, [P(0.165, 0.34, 0.66), P(0.165, 1, 0.66)], '#d9744c', 12);
+  flat(c, 0.32, 0.38, 0.97, 0.97, '#e9e0c8');
+  flat(c, 0.46, 0.5, 0.84, 0.84, '#c9b88e');
+  flat(c, 0.5, 0.54, 0.8, 0.8, '#4fa3c4');
+  flat(c, 0.52, 0.56, 0.66, 0.66, 'rgba(255,255,255,.35)');
+  tree(c, 0.4, 0.46, 1, 0.6);
+  tree(c, 0.9, 0.46, 1, 0.6);
+  for (const u of [0.36, 0.51, 0.66, 0.81, 0.96]) column(c, u, 0.97, 0, 0.42);
+  for (const v of [0.5, 0.66, 0.82]) column(c, 0.96, v, 0, 0.42);
+  poly(c, [P(0.32, 0.99, 0.42), P(0.98, 0.99, 0.42), P(0.98, 0.99, 0.5), P(0.32, 0.99, 0.5)], '#f6eedb', '#c3b495');
+  poly(c, [P(0.98, 0.4, 0.42), P(0.98, 0.99, 0.42), P(0.98, 0.99, 0.5), P(0.98, 0.4, 0.5)], '#d8c9a5', '#c3b495');
+}
+
+/** Palast: Sockel, hoher Mittelbau mit Kuppel, vergoldete Säulenfront. */
+function palace(c) {
+  box(c, 0.01, 0.01, 0.99, 0.99, 0, 0.12, '#d8ccad', '#b3a582', '#ece2c8');
+  box(c, 0.06, 0.06, 0.94, 0.62, 0.12, 0.96, '#fbf3e0', '#d9cba9', '#e6dabb');
+  for (const u of [0.13, 0.71]) {
+    opening(c, 'l', u, 0.62, 0.11, 0.6, 0.82, '#4f6a86');
+  }
+  for (const v of [0.14, 0.36]) {
+    opening(c, 'r', v, 0.94, 0.11, 0.6, 0.82, '#41586f');
+    opening(c, 'r', v, 0.94, 0.11, 0.24, 0.46, '#41586f');
+  }
+  box(c, 0.02, 0.02, 0.98, 0.66, 0.92, 1, '#e8c45a', '#b8923a', '#c05a3c');
+  dome(c, 0.5, 0.34, 1, 0.3, '#d9a93f', '#a3762a');
+  oval(c, ...P(0.5, 0.34, 1.44), 3, 4.5, '#ffe07a');
+  // Vorhalle
+  box(c, 0.2, 0.62, 0.8, 0.9, 0.12, 0.18, '#e3d7b8', '#bfae88', '#f1e8d0');
+  opening(c, 'l', 0.42, 0.63, 0.16, 0.18, 0.56, '#6d2c20');
+  for (const u of [0.24, 0.41, 0.59, 0.76]) column(c, u, 0.86, 0.18, 0.64);
+  box(c, 0.17, 0.62, 0.83, 0.92, 0.64, 0.7, '#fbf3e0', '#d9cba9', '#b8502f');
+  poly(c, [P(0.17, 0.92, 0.7), P(0.83, 0.92, 0.7), P(0.5, 0.92, 0.9)], '#fbf3e0', '#c9a24a');
+  oval(c, ...P(0.5, 0.92, 0.77), 3, 3.4, '#e8c45a');
+  for (const u of [0.1, 0.9]) {
+    tree(c, u, 0.84, 1, 0.62);
+    line(c, [P(u, 0.67, 0.86), P(u, 0.67, 0.5)], '#a8392a', 5);
+  }
+}
+
 const BUILD = {
+  baths(c) {
+    plot(c, 2, '#d9cdae', 0.02);
+    shade(c, 0.1, 0.1, 1.9, 1.05);
+    box(c, 0.1, 0.08, 1.9, 0.98, 0, 0.72, '#f0ddb9', '#cbb48a', '#c9bb98');
+    box(c, 0.1, 0.08, 1.902, 0.982, 0, 0.1, '#3f7d8f', '#336a7a');
+    box(c, 0.06, 0.04, 1.94, 1.02, 0.7, 0.78, '#f8f0da', '#d6c8a6', '#c4684a');
+    dome(c, 0.56, 0.52, 0.78, 0.4, '#c98f6a', '#8f5a3c');
+    dome(c, 1.44, 0.52, 0.78, 0.3, '#c98f6a', '#8f5a3c');
+    for (const u of [0.22, 0.52, 1.36, 1.66]) {
+      opening(c, 'l', u, 0.98, 0.16, 0.16, 0.46, '#4f7d8c');
+      oval(c, ...P(u + 0.08, 0.98, 0.46), 4.2, 4.6, '#4f7d8c');
+    }
+    opening(c, 'l', 0.88, 0.98, 0.26, 0, 0.5);
+    for (const v of [0.24, 0.6]) opening(c, 'r', v, 1.9, 0.16, 0.2, 0.52, '#3f6877');
+    // Becken im Hof
+    flat(c, 0.2, 1.16, 1.8, 1.84, '#f3ead2');
+    flat(c, 0.28, 1.24, 1.72, 1.76, '#8fb9bd');
+    flat(c, 0.31, 1.28, 1.69, 1.73, '#4aa8c6');
+    for (const [u, v] of [[0.5, 1.4], [0.9, 1.6], [1.3, 1.42]]) {
+      line(c, [P(u, v), P(u + 0.18, v)], 'rgba(230,250,255,.75)', 1.6);
+    }
+    for (const u of [0.1, 0.5, 0.9, 1.3, 1.7, 1.92]) column(c, u, 1.92, 0, 0.36);
+    line(c, [P(0.06, 1.92, 0.4), P(1.96, 1.92, 0.4)], '#f8f0da', 5);
+    line(c, [P(0.06, 1.92, 0.46), P(1.96, 1.92, 0.46)], '#b8573a', 3);
+    amphora(c, 1.9, 1.2);
+  },
+  theatre(c) {
+    plot(c, 2, '#d6c9a6', 0.02);
+    // Halbrund der Ränge, nach vorn offen; von außen nach innen immer tiefer.
+    const half = (r, z) => Array.from({ length: 25 }, (_, i) => {
+      const a = Math.PI + (Math.PI * i) / 24;
+      return P(1 + Math.cos(a) * r, 1.02 + Math.sin(a) * r, z);
+    });
+    const tiers = 6;
+    const radius = (i) => 0.94 - i * 0.11;
+    const height = (i) => 0.92 - i * 0.145;
+    const foot = half(0.94, 0);
+    const rim = half(0.94, 0.92);
+    for (let i = 0; i < 24; i++) poly(c, [foot[i], foot[i + 1], rim[i + 1], rim[i]], i % 3 ? '#c2ad82' : '#b7a176', '#b39d72');
+    for (let i = 0; i < tiers; i++) {
+      poly(c, half(radius(i), height(i)), i % 2 ? '#efe3c6' : '#e2d3b0', 'rgba(110,80,45,.45)');
+      const low = i + 1 < tiers ? height(i + 1) : 0.03;
+      const inner = half(radius(i + 1), height(i));
+      poly(c, [...inner, ...half(radius(i + 1), low).reverse()], '#b9a57c');
+      // Zuschauer
+      for (let n = 2 + (i % 2); n < 23; n += 2) {
+        if (noise(i, n, 5) < 0.45) continue;
+        const [x, y] = inner[n];
+        oval(c, x, y - 4, 2.6, 3.6, ['#b8472f', '#4f7d8c', '#c99a3a', '#f4f0e4'][(n + i) % 4]);
+        oval(c, x, y - 9, 2, 2.1, '#e0ac82');
+      }
+    }
+    // Schnittflächen links und rechts der Orchestra
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < tiers; i++) {
+        const a = 1 + side * radius(i);
+        const b = 1 + side * radius(i + 1);
+        poly(c, [P(a, 1.02, 0), P(b, 1.02, 0), P(b, 1.02, height(i)), P(a, 1.02, height(i))], '#d8c49a', 'rgba(110,80,45,.35)');
+      }
+    }
+    poly(c, half(radius(tiers), 0.02), '#c98a5c');
+    flat(c, 0.7, 1.02, 1.3, 1.24, '#c98a5c');
+    // Bühne
+    shade(c, 0.26, 1.3, 1.76, 1.8);
+    box(c, 0.24, 1.26, 1.76, 1.8, 0, 0.18, '#a9764a', '#855a36', '#c79a64');
+    for (let u = 0.4; u < 1.74; u += 0.17) line(c, [P(u, 1.26, 0.18), P(u, 1.8, 0.18)], 'rgba(90,55,25,.35)', 1.2);
+    for (const u of [0.3, 1.7]) column(c, u, 1.72, 0.18, 0.72);
+    for (const u of [0.3, 1.7]) oval(c, ...P(u, 1.72, 0.84), 4, 5, '#e8c45a');
+    poly(c, [P(0.3, 1.72, 0.72), P(0.52, 1.72, 0.68), P(0.44, 1.72, 0.2), P(0.3, 1.72, 0.2)], '#a8392a');
+    poly(c, [P(1.7, 1.72, 0.72), P(1.48, 1.72, 0.68), P(1.56, 1.72, 0.2), P(1.7, 1.72, 0.2)], '#a8392a');
+    line(c, [P(0.3, 1.72, 0.72), P(1.7, 1.72, 0.72)], '#8d3a25', 3);
+  },
+  harbour(c) {
+    plot(c, 2, '#b7a98a', 0.01);
+    box(c, 0.02, 0.02, 1.98, 1.98, 0, 0.1, '#9d9079', '#7f7461', '#cbbfa2');
+    for (let i = 1; i < 6; i++) {
+      line(c, [P(i / 3, 0.04, 0.1), P(i / 3, 1.96, 0.1)], 'rgba(110,92,64,.35)', 1.2);
+      line(c, [P(0.04, i / 3, 0.1), P(1.96, i / 3, 0.1)], 'rgba(110,92,64,.35)', 1.2);
+    }
+    // Lagerhalle mit Toren
+    box(c, 0.16, 0.16, 1.3, 0.92, 0.1, 0.72, '#dcae84', '#b0835c');
+    for (const u of [0.28, 0.62, 0.96]) {
+      opening(c, 'l', u, 0.92, 0.22, 0.1, 0.46);
+      oval(c, ...P(u + 0.11, 0.92, 0.46), 5.6, 5.6, '#4a3020');
+    }
+    gable(c, 0.08, 0.08, 1.38, 1, 0.72, 0.4, TILE, '#dcae84');
+    // Kran
+    const [x, y] = P(1.62, 0.62, 0.1);
+    line(c, [[x - 9, y], [x, y - 58]], '#6b4a2b', 4.5);
+    line(c, [[x + 9, y], [x, y - 58]], '#7d5833', 4.5);
+    line(c, [[x - 4, y - 48], [x + 34, y - 66]], '#8b6238', 4);
+    line(c, [[x + 34, y - 66], [x + 34, y - 28]], '#e6d8b4', 1.4);
+    poly(c, [[x + 27, y - 28], [x + 41, y - 28], [x + 41, y - 16], [x + 27, y - 16]], '#a97c4a', '#6b4a2b');
+    // Kisten, Krüge und Poller
+    for (const [u, v, h] of [[0.3, 1.3, 0.22], [0.56, 1.36, 0.2], [0.36, 1.58, 0.16]]) {
+      box(c, u, v, u + 0.2, v + 0.2, 0.1, 0.1 + h, '#b98a52', '#94693a', '#d2a76c');
+    }
+    for (const [u, v] of [[1, 1.3], [1.14, 1.36], [1.04, 1.5], [1.2, 1.54]]) amphora(c, u, v, 0.1, 0.9);
+    sack(c, 0.82, 1.72, 0.1);
+    sack(c, 0.96, 1.76, 0.1);
+    for (const [u, v] of [[0.12, 1.88], [1, 1.9], [1.88, 1.88], [1.9, 1], [1.9, 0.14]]) {
+      const [px, py] = P(u, v, 0.1);
+      c.fillStyle = '#5a4632';
+      c.fillRect(px - 3, py - 10, 6, 11);
+      oval(c, px, py - 10, 4, 2.4, '#8b7150');
+    }
+  },
   well(c) {
     plot(c, 1, '#b9ab85', 0.14);
     const [x, y] = P(0.5, 0.5);
@@ -457,9 +645,68 @@ export function building(c, type, { level = 0, empty = false, stage = 2, seed = 
   else BUILD[type]?.(c, { stage });
 }
 
-/** Bewegte Zutaten über dem fertigen Bild: Rauch, Altarfeuer, Fahnen, Wellen. */
+/** Fläche [x0, y0, x1, y1] in Einheiten ab der Gebäudeecke, in der lively() zeichnet. */
+export const LIVELY = Object.freeze({
+  pottery: [-8, -60, 52, 14], temple: [-18, 40, 12, 86], forum: [-92, -28, 108, 24], well: [-20, 4, 20, 24],
+  baths: [-40, -46, 76, 6], harbour: [22, -14, 56, 34], theatre: [-60, 30, 60, 88],
+  ship: [-46, -52, 46, 52], fire: [-46, -40, 46, 60],
+});
+
+/**
+ * Bewegte Zutaten über dem fertigen Bild: Rauch, Altarfeuer, Fahnen, Wellen. Dazu
+ * 'ship' (Boot auf einem Wasserfeld) und 'fire' (brennendes Gebäude).
+ */
 export function lively(c, type, t) {
-  if (type === 'pottery') {
+  if (type === 'ship') {
+    const [x, y0] = P(0.5, 0.5);
+    const y = y0 + Math.sin(t * 1.6) * 1.6;
+    const roll = Math.sin(t * 1.1) * 1.8;
+    oval(c, x + 2, y0 + 5, 38, 12, 'rgba(20,60,80,.35)');
+    poly(c, [[x - 36, y - 9], [x + 36, y - 11], [x + 26, y + 7], [x - 24, y + 8]], '#8a5a34', '#5a3a20');
+    poly(c, [[x - 36, y - 9], [x + 36, y - 11], [x + 33, y - 6], [x - 33, y - 4]], '#c9a05e');
+    line(c, [[x - 36, y - 9], [x - 42, y - 20]], '#8a5a34', 4);
+    line(c, [[x, y - 8], [x + roll, y - 48]], '#6b4a2b', 3);
+    poly(c, [[x - 19 + roll, y - 44], [x + 20 + roll, y - 46], [x + 16, y - 16], [x - 14, y - 14]], '#f0e4c6', '#b8a47c');
+    poly(c, [[x - 5 + roll, y - 45], [x + 6 + roll, y - 45.5], [x + 5, y - 15], [x - 3, y - 15]], '#b8472f');
+    return;
+  }
+  if (type === 'fire') {
+    for (let i = 0; i < 6; i++) {
+      const rise = (t * 0.5 + i / 6) % 1;
+      oval(c, Math.sin(i * 4) * 14 + rise * 14, 6 - rise * 36, 6 + rise * 6, 5 + rise * 5, `rgba(60,52,48,${0.55 * (1 - rise)})`);
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = -26 + i * 13;
+      const h = 14 + Math.sin(t * 9 + i * 2.3) * 5 + (i % 2) * 5;
+      const y = 38 - Math.abs(i - 2) * 5;
+      oval(c, x, y - h / 2, 7, h, 'rgba(236,104,36,.9)');
+      oval(c, x + 1, y - h / 3, 3.6, h * 0.6, '#ffd766');
+    }
+    return;
+  }
+  if (type === 'baths') {
+    for (const [i, u] of [[0, 0.56], [1, 1.44]]) {
+      const [x, y] = P(u, 0.52, 1.36 - i * 0.14);
+      for (let n = 0; n < 3; n++) {
+        const rise = (t * 0.28 + n / 3 + i * 0.4) % 1;
+        oval(c, x + Math.sin(t + n * 2) * 3 + rise * 8, y - 2 - rise * 26, 3 + rise * 7, 2.6 + rise * 5, `rgba(255,255,255,${0.5 * (1 - rise)})`);
+      }
+    }
+  } else if (type === 'harbour') {
+    const [x, y] = P(1.62, 0.62, 0.1);
+    const sway = Math.sin(t * 1.4) * 1.6;
+    line(c, [[x + 34, y - 28], [x + 34 + sway, y - 22]], '#e6d8b4', 1.4);
+    poly(c, [[x + 28 + sway, y - 22], [x + 40 + sway, y - 22], [x + 40 + sway, y - 11], [x + 28 + sway, y - 11]], '#b98a52', '#6b4a2b');
+  } else if (type === 'theatre') {
+    // Zwei Schauspieler auf der Bühne
+    for (const [i, u] of [[0, 0.8], [1, 1.2]]) {
+      const [x, y] = P(u + Math.sin(t * 0.7 + i * 3) * 0.08, 1.5, 0.18);
+      poly(c, [[x - 4, y - 14], [x + 4, y - 14], [x + 6, y], [x - 6, y]], i ? '#4f7d8c' : '#8e4f8a');
+      oval(c, x, y - 18, 3.8, 4, '#f4ecd8');
+      const lift = Math.sin(t * 2.4 + i * 2) * 5;
+      line(c, [[x + (i ? -4 : 4), y - 12], [x + (i ? -11 : 11), y - 13 - lift]], '#e0ac82', 2.2);
+    }
+  } else if (type === 'pottery') {
     const [x, y] = P(0.76, 0.42);
     for (let i = 0; i < 4; i++) {
       const rise = (t * 0.35 + i / 4) % 1;
@@ -496,7 +743,7 @@ export function lively(c, type, t) {
 const TUNICS = ['#d9d2bd', '#b8472f', '#4f7d8c', '#c99a3a', '#7d8f4a'];
 const DRESS = {
   carrier: '#9c6b3f', vendor: '#4f7d8c', collector: '#7a2f55', priest: '#f4f0e4',
-  bearer: '#5f86a8', farmer: '#b58a3c',
+  bearer: '#5f86a8', farmer: '#b58a3c', bather: '#e9efe9', actor: '#8e4f8a',
 };
 
 /** Figur mit den Füßen im Ursprung, etwa 26 Einheiten hoch. facing: -1 links, 1 rechts. */
@@ -519,6 +766,11 @@ export function figure(c, w, facing) {
     oval(c, -facing * 5.5, -20, 6, 6.5, '#d8bd80');
   } else if (w.load === 'clay') {
     oval(c, -facing * 5.5, -19, 6, 5.5, '#b5653c');
+  } else if (w.kind === 'bather') {
+    line(c, [[-4, -18], [3, -12]], '#5fa3b8', 3.4);
+  } else if (w.kind === 'actor') {
+    oval(c, facing * 7, -15, 3.4, 4, '#f4ecd8');
+    line(c, [[facing * 5.6, -14], [facing * 8.4, -14]], '#8d3a25', 1.4);
   } else if (w.kind === 'vendor') {
     oval(c, facing * 7, -10, 4.5, 3.5, '#a97c4a');
     oval(c, facing * 7, -13, 3, 2, '#d9542f');

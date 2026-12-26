@@ -1,15 +1,19 @@
 // Colonia Aurelia – isometrische Karte auf <canvas>. Kein Spielzustand wird
-// verändert. Grafiken (sprites.js) werden je Zoomstufe einmal gezeichnet und
-// dann nur noch kopiert, damit es auf dem Handy flüssig bleibt.
+// verändert. Drei Ebenen übereinander: Ruhendes (Boden, Bäume, Gebäude) in <canvas>,
+// Figuren und Belebtes, Zeichen und Markierungen. Je Bild wird nur die mittlere
+// erneuert, und auch dort nur die Kästchen der Figuren. Ruhendes wird bei einem Umbau
+// nur an den geänderten Feldern neu gemalt.
 //
 // Nutzung
 //   const view = createRenderer(canvas)
 //   view.resize()                     nach Größenänderung der Zeichenfläche
 //   view.setCity(city)                beim Öffnen einer Mission: Kamera setzen
 //   view.tick(dt)                     je Frame, dt in Spielsekunden (0 = Pause);
-//                                     true = Figuren haben sich bewegt, neu zeichnen
+//                                     true = neu zeichnen. Auch bei Pause aufrufen: Nach
+//                                     dem Zoomen wird das Bild so wieder scharf
 //   view.draw(city, { info, selected, ghost, coverage })
-//       info      analyze(city): Warnzeichen und Figuren
+//       info      analyze(city): Zeichen und Figuren. Nach jeder Änderung an der Stadt ein
+//                 neues Objekt übergeben; am gleichen erkennt draw(), dass nichts neu ist
 //       selected  Gebäude {type, x, y} mit Rahmen
 //       ghost     {type, x, y, ok}: Vorschau beim Bauen (ok=false: rot)
 //       coverage  coverageRect(...): eingefärbter Wirkungsbereich
@@ -25,6 +29,7 @@
 import { BUILDINGS, TERRAIN } from './config.js';
 import { createIndex } from './engine.js';
 import { createWalkers } from './walkers.js';
+import { findSigns, bundle, drawSign } from './signs.js';
 import * as art from './sprites.js';
 
 export const MIN_TILE = 30;          // Kachelbreite in CSS-Pixeln
@@ -34,49 +39,22 @@ const SIZE_PER_TILE = 0.5;           // cellSize = Kachelhöhe
 const TOP = 100;                     // Platz über der Kachel (Einheiten)
 const PAD = 14;
 const FLOOR_TOP = 6;                 // Boden und Straßen ragen kaum nach oben
-const MARGIN = 160;                  // Rand der Bodenebene zum Verschieben, CSS-Pixel
+const MARGIN = 160;                  // Rand der ruhenden Ebene zum Verschieben, CSS-Pixel
 const TAU = Math.PI * 2;
-const LIVELY = new Set(['pottery', 'temple', 'forum', 'well']);
+const LIVELY_TILE = 40;              // darunter kein Rauch, Feuer und Boot
+const BUNDLE_TILE = 60;              // darunter auch verschiedene Zeichen zusammenfassen
+const BUNDLE_DISTANCE = 46;          // CSS-Pixel
+const MAX_PATCHES = 40;              // mehr geänderte Felder: Ebene ganz neu malen
+const ZOOM_REST = 150;                // ms nach der letzten Zoombewegung, bis neu gemalt wird
+const ZOOM_STRETCH = 1.3;             // so weit wird die Ebene beim Zoomen nur gedehnt
+const FIGURE_BOX = [-17, -36, 17, 5];   // Platz einer Figur um ihre Füße
 
 /** Höhe über dem Boden in Feldern, für pick(). */
 const HEIGHT = {
-  road: 0, house: [0.4, 0.55, 0.75, 1.1, 0.85], well: 0.8, farm: 0.4, granary: 1.2,
+  road: 0, house: [0.4, 0.55, 0.75, 1.1, 0.85, 1.1, 1.4], well: 0.8, farm: 0.4, granary: 1.2,
   market: 0.45, temple: 1.4, claypit: 0.1, pottery: 0.6, forum: 0.7, garden: 0.2,
+  baths: 1.1, theatre: 0.9, harbour: 0.9,
 };
-
-// --- Warnzeichen -------------------------------------------------------------
-
-const BADGE_COLOR = { full: '#c28a2c', input: '#c28a2c', water: '#2f7fa8' };
-
-function badge(c, kind) {
-  const dot = (x, y, r, fill) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = fill; c.fill(); };
-  const stroke = (pts) => {
-    c.beginPath();
-    c.moveTo(pts[0], pts[1]);
-    for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
-    c.stroke();
-  };
-  dot(0, 0, 13, BADGE_COLOR[kind] ?? '#b23a2a');
-  c.strokeStyle = '#fff';
-  c.lineWidth = 2;
-  c.beginPath();
-  c.arc(0, 0, 13, 0, TAU);
-  c.stroke();
-  c.lineWidth = 3;
-  c.lineCap = 'round';
-  if (kind === 'road') { stroke([-5, -5, 5, 5]); stroke([5, -5, -5, 5]); }
-  else if (kind === 'residents' || kind === 'workers') { dot(0, -4, 3.6, '#fff'); stroke([-5, 7, 0, 2, 5, 7]); }
-  else if (kind === 'input') { stroke([-4, -4, 0, -7, 5, -3, 0, 1]); dot(0, 6, 2, '#fff'); }
-  else if (kind === 'full') stroke([-6, -4, 6, -4, 6, 6, -6, 6, -6, -4]);
-  else { dot(0, 2, 5, '#fff'); stroke([0, -7, 0, -2]); }
-}
-
-/** Welches Zeichen ein Gebäude trägt, oder null. */
-function badgeFor(b, entry) {
-  if (!entry) return null;
-  if (entry.problem) return entry.problem;
-  return b.type === 'house' && b.progress > 0 ? 'water' : null;
-}
 
 // --- Knopf-Bilder ------------------------------------------------------------
 
@@ -116,7 +94,20 @@ export function paintIcon(canvas, type, size = 40) {
 // --- Karte -------------------------------------------------------------------
 
 export function createRenderer(canvas) {
-  const c = canvas.getContext('2d');
+  const base = canvas.getContext('2d');
+  // Zwei durchsichtige Ebenen über der Karte: Bewegtes und Zeichen/Markierungen.
+  const layer = () => {
+    const el = document.createElement('canvas');
+    el.className = 'map-layer';
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  };
+  const moving = layer();
+  const marks = layer();
+  canvas.after(moving, marks);
+  const m = moving.getContext('2d');
+  const top = marks.getContext('2d');
+
   const crowd = createWalkers();
   const cam = { x: 0, y: 0, tile: START_TILE };   // x,y: Kartenpunkt in der Bildmitte
   const cache = new Map();
@@ -128,10 +119,25 @@ export function createRenderer(canvas) {
   let shown = null;                                // zuletzt gezeichnete Stadt
   let clock = 0;
   let time = 0;                                   // läuft mit den Figuren: Rauch, Feuer, Fahnen
-  // Boden und Straßen ändern sich selten: als eine fertige Ebene zwischenspeichern.
-  const floor = document.createElement('canvas');
-  let floorKey = '';
-  let floorOrigin = [0, 0];                        // Kartenecke beim Zeichnen der Ebene
+
+  // Alles Ruhende (Boden, Straßen, Bäume, Gebäude) liegt fertig in einer Ebene mit Rand.
+  const scene = document.createElement('canvas');
+  const sceneContext = scene.getContext('2d');
+  let sceneKey = '';                               // Größe von Bild und Karte
+  let sceneOrigin = [0, 0];                        // Kartenecke beim Zeichnen der Ebene
+  let sceneTile = START_TILE;                      // Kachelbreite beim Zeichnen der Ebene
+  let zoomedAt = -Infinity;
+  let stretched = false;                           // Ebene liegt gerade nur gedehnt auf der Karte
+  let cells = [];                                  // je Feld ein Text: was dort zu sehen ist
+  let things = [];                                 // alles mit Höhe, nach Tiefe sortiert
+  let thingAt = [];                                // Feld -> Eintrag in things
+  let effects = [];                                // Belebtes: { type, x, y, depth, seed }
+  let signs = [];
+  let known = null;                                // Auswertung, zu der cells/things gehören
+  let baseKey = '';
+  let marksKey = '';
+  let infoCount = 0;
+  let drawn = [];                                  // Kästchen, die m gerade bedeckt
 
   function clampCamera() {
     cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile));
@@ -143,8 +149,13 @@ export function createRenderer(canvas) {
     ratio = Math.min(3, globalThis.devicePixelRatio || 1);
     width = canvas.clientWidth || 1;
     height = canvas.clientHeight || 1;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
+    for (const el of [canvas, moving, marks]) {
+      el.width = Math.round(width * ratio);
+      el.height = Math.round(height * ratio);
+    }
+    baseKey = '';
+    marksKey = '';
+    drawn = [];
   }
 
   /** Bildschirmpunkt (CSS-Pixel) der Kartenecke 0,0. */
@@ -172,17 +183,18 @@ export function createRenderer(canvas) {
     cam.y = mean('y');
     crowd.clear();
     shown = null;
-    floorKey = '';
+    known = null;
+    sceneKey = '';
     resize();
     clampCamera();
   }
 
   /** Bild einer Grafik in der aktuellen Zoomstufe, aus dem Zwischenspeicher. */
-  function sprite(key, span, paint, soft = false, top = TOP) {
+  function sprite(key, span, paint, soft = false, headroom = TOP) {
     let image = cache.get(key);
     if (!image) {
       const w = span * 100 + PAD * 2;
-      const h = span * 50 + top + PAD;
+      const h = span * 50 + headroom + PAD;
       const blank = () => {
         const el = document.createElement('canvas');
         el.width = Math.ceil(w * cacheScale);
@@ -192,7 +204,7 @@ export function createRenderer(canvas) {
       image = blank();
       const g = image.getContext('2d');
       g.scale(image.width / w, image.height / h);
-      g.translate(w / 2, top);
+      g.translate(w / 2, headroom);
       paint(g);
       if (soft) {
         // Weicher Schlagschatten nach rechts unten; wird nur einmal berechnet.
@@ -205,29 +217,28 @@ export function createRenderer(canvas) {
         s.shadowOffsetY = 3 * cacheScale;
         s.drawImage(flat, 0, 0);
       }
-      image.top = top;
+      image.top = headroom;
       cache.set(key, image);
     }
     return image;
   }
 
-  /** Kopiert eine Grafik so, dass ihre Ecke u=0,v=0 auf Feld x,y liegt. */
-  function stamp(image, x, y, span, grow = 0, to = c) {
+  /** Kopiert eine Grafik so, dass ihre Ecke u=0,v=0 auf dem Gerätepixel px,py liegt. */
+  function stamp(to, image, px, py, span, grow = 0) {
     const k = cam.tile / 100 * ratio;
-    const [px, py] = screen(x, y);
     const w = (span * 100 + PAD * 2) * k;
     const h = (span * 50 + image.top + PAD) * k;
-    to.drawImage(image, px * ratio - w / 2 - grow, py * ratio - image.top * k - grow / 2, w + grow * 2, h + grow);
+    to.drawImage(image, px - w / 2 - grow, py - image.top * k - grow / 2, w + grow * 2, h + grow);
   }
 
   /** Zeichenkoordinaten in Feldeinheiten ab Feld x,y. */
-  function place(x, y) {
+  function place(c, x, y) {
     const k = cam.tile / 100 * ratio;
     const [px, py] = screen(x, y);
     c.setTransform(k, 0, 0, k, px * ratio, py * ratio);
   }
 
-  function diamond(w, h, fill, stroke, lineWidth = 3) {
+  function diamond(c, w, h, fill, stroke, lineWidth = 3) {
     c.beginPath();
     c.moveTo(0, 0);
     c.lineTo(art.sx(w, 0), art.sy(w, 0));
@@ -238,7 +249,11 @@ export function createRenderer(canvas) {
     if (stroke) { c.strokeStyle = stroke; c.lineWidth = lineWidth; c.stroke(); }
   }
 
-  const look = (b) => {
+  // --- Ruhendes -----------------------------------------------------------------
+
+  const variantAt = (x, y) => Math.floor(art.noise(x, y) * 4);
+
+  const buildingLook = (b) => {
     if (b.type === 'house') {
       const empty = b.level === 0 && b.residents <= 0;
       const seed = b.id % 2;
@@ -251,181 +266,338 @@ export function createRenderer(canvas) {
     return { key: b.type, opts: {} };
   };
 
-  function draw(city, { info = null, selected = null, ghost = null, coverage = null } = {}) {
-    shown = city;
-    mapSize = city.map.size;
-    crowd.sync(city, info);
-    const { size, terrain } = city.map;
+  function paintNature(g, kind, variant) {
+    if (kind === 'rock') {
+      art.rock(g, variant + 2);
+      return;
+    }
+    art.tree(g, 0.3, 0.3, variant % 3, 1);
+    art.tree(g, 0.72, 0.4, (variant + 1) % 3, 0.9);
+    art.tree(g, 0.45, 0.76, variant % 2 ? 0 : 2, 1.05);
+  }
 
-    // Neue Grafiken nur, wenn sich der Zoom deutlich ändert.
+  /**
+   * Liest die Stadt neu ein. Rückgabe: Felder, deren Bild sich geändert hat, als
+   * [{ x, y, span }]; null, wenn alles neu ist.
+   */
+  function survey(city, info) {
+    const { size, terrain } = city.map;
+    const index = createIndex(city);
+    const id = (x, y) => (inside(x, y) ? TERRAIN[terrain[y * size + x]].id : null);
+    const isRoad = (x, y) => inside(x, y) && index[y * size + x]?.type === 'road';
+    const before = cells;
+    const beforeThings = thingAt;
+    cells = new Array(size * size);
+    things = [];
+    thingAt = new Array(size * size).fill(null);
+    const add = (thing, span) => {
+      things.push(thing);
+      for (let y = thing.y; y < Math.min(size, thing.y + span); y++) {
+        for (let x = thing.x; x < Math.min(size, thing.x + span); x++) thingAt[y * size + x] = thing;
+      }
+    };
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const cell = y * size + x;
+        const kind = id(x, y);
+        const variant = variantAt(x, y);
+        let shore = 0;
+        if (kind === 'water') {
+          [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], i) => {
+            const other = id(x + dx, y + dy);
+            if (other !== null && other !== 'water') shore |= 1 << i;
+          });
+        }
+        const links = isRoad(x, y) ? (isRoad(x, y - 1) ? 1 : 0) | (isRoad(x + 1, y) ? 2 : 0)
+          | (isRoad(x, y + 1) ? 4 : 0) | (isRoad(x - 1, y) ? 8 : 0) : null;
+        const nature = (kind === 'trees' || kind === 'rock') && !index[cell];
+        if (nature) {
+          add({ x, y, span: 1, depth: x + y + 1, key: `${kind}${variant}`, paint: (g) => paintNature(g, kind, variant) }, 1);
+        }
+        cells[cell] = { kind, variant, shore, links, look: `${kind}${links ?? ''}${nature}` };
+      }
+    }
+    for (const b of city.buildings) {
+      if (b.type === 'road' || !BUILDINGS[b.type]) continue;
+      const span = BUILDINGS[b.type].size;
+      const { key, opts } = buildingLook(b);
+      add({ x: b.x, y: b.y, span, depth: b.x + b.y + span, key, paint: (g) => art.building(g, b.type, opts) }, span);
+      if (inside(b.x, b.y)) cells[b.y * size + b.x].look += `|${key}`;
+    }
+    things.sort((a, b) => a.depth - b.depth);
+
+    // Belebtes: nur an Gebäuden, die arbeiten, dazu Brände und ein Boot am Hafen.
+    effects = [];
+    const burning = new Set((info?.events ?? []).filter((e) => e.type === 'fire').map((e) => e.target));
+    for (const b of city.buildings) {
+      const span = BUILDINGS[b.type]?.size;
+      if (burning.has(b.id)) {
+        effects.push({ type: 'fire', x: b.x + span / 2 - 0.5, y: b.y + span / 2 - 0.5, depth: b.x + b.y + span + 0.01, seed: b.id });
+      }
+      if (!Object.hasOwn(art.LIVELY, b.type) || !info?.buildings.get(b.id)?.active) continue;
+      effects.push({ type: b.type, x: b.x, y: b.y, depth: b.x + b.y + span + 0.01, seed: b.id });
+      if (b.type !== 'harbour') continue;
+      const berth = [[2, 1], [1, 2], [2, 0], [0, 2], [-1, 1], [1, -1], [-1, 0], [0, -1]]
+        .find(([dx, dy]) => id(b.x + dx, b.y + dy) === 'water');
+      if (berth) {
+        const [x, y] = [b.x + berth[0], b.y + berth[1]];
+        effects.push({ type: 'ship', x, y, depth: x + y + 1, seed: b.id });
+      }
+    }
+    signs = info ? findSigns(city, info) : [];
+
+    if (before.length !== cells.length) return null;
+    const changed = [];
+    cells.forEach((cell, i) => {
+      if (cell.look === before[i].look) return;
+      const spans = [beforeThings[i]?.span ?? 1, thingAt[i]?.span ?? 1];
+      changed.push({ x: i % size, y: Math.floor(i / size), span: Math.max(...spans) });
+    });
+    return changed;
+  }
+
+  /** Malt Boden und Gebäude in die Ebene, ganz oder nur in einem Kästchen [x0, y0, x1, y1]. */
+  function paintScene(region = null) {
+    const g = sceneContext;
+    const edge = Math.round(MARGIN * ratio);
+    const k = cam.tile / 100 * ratio;
+    const [ox, oy] = sceneOrigin;
+    const at = (x, y) => [(ox + (x - y) * cam.tile / 2) * ratio + edge, (oy + (x + y) * cam.tile / 4) * ratio + edge];
+    const [x0, y0, x1, y1] = region ?? [0, 0, scene.width, scene.height];
+    const touches = (px, py, span, headroom) => px + (span * 50 + PAD) * k > x0 - 2 && px - (span * 50 + PAD) * k < x1 + 2
+      && py + (span * 50 + PAD) * k > y0 - 2 && py - headroom * k < y1 + 2;
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0, x1 - x0, y1 - y0);
+    g.clip();
+    g.fillStyle = '#33402a';
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    cells.forEach(({ kind, variant, shore, links }, i) => {
+      const [px, py] = at(i % mapSize, Math.floor(i / mapSize));
+      if (!touches(px, py, 1, FLOOR_TOP)) return;
+      stamp(g, sprite(`g${kind}${variant}.${shore}`, 1, (s) => art.ground(s, kind, variant, shore), false, FLOOR_TOP), px, py, 1, 0.7);
+      if (links !== null) stamp(g, sprite(`road${links}`, 1, (s) => art.road(s, links), false, FLOOR_TOP), px, py, 1);
+    });
+    for (const t of things) {
+      const [px, py] = at(t.x, t.y);
+      if (touches(px, py, t.span, TOP)) stamp(g, sprite(t.key, t.span, t.paint, true), px, py, t.span);
+    }
+    g.restore();
+  }
+
+  /** Kästchen, das jede Grafik auf diesem Feld bedecken kann. */
+  function regionOf({ x, y, span }) {
+    const edge = Math.round(MARGIN * ratio);
+    const k = cam.tile / 100 * ratio;
+    const px = (sceneOrigin[0] + (x - y) * cam.tile / 2) * ratio + edge;
+    const py = (sceneOrigin[1] + (x + y) * cam.tile / 4) * ratio + edge;
+    return [
+      Math.max(0, Math.floor(px - (span * 50 + PAD) * k) - 2), Math.max(0, Math.floor(py - TOP * k) - 2),
+      Math.min(scene.width, Math.ceil(px + (span * 50 + PAD) * k) + 2),
+      Math.min(scene.height, Math.ceil(py + (span * 50 + PAD) * k) + 2),
+    ];
+  }
+
+  /** Beim Zoomen: die fertige Ebene nur dehnen. false, wenn sie dafür nicht reicht. */
+  function stretchScene() {
+    const f = cam.tile / sceneTile;
+    if (performance.now() - zoomedAt >= ZOOM_REST || f > ZOOM_STRETCH || f < 1 / ZOOM_STRETCH) return false;
+    const edge = Math.round(MARGIN * ratio);
+    const x = originX() * ratio - f * (edge + sceneOrigin[0] * ratio);
+    const y = originY() * ratio - f * (edge + sceneOrigin[1] * ratio);
+    const [w, h] = [scene.width * f, scene.height * f];
+    if (x > 0 || y > 0 || x + w < canvas.width || y + h < canvas.height) return false;
+    base.drawImage(scene, x, y, w, h);
+    baseKey = '';
+    stretched = true;
+    return true;
+  }
+
+  /** Bringt die Ebene auf den Stand der Stadt und legt sie auf die Karte. */
+  function drawScene(changed) {
+    const size = [canvas.width, canvas.height, ratio, mapSize].join();
+    if (changed?.length === 0 && sceneKey === size && cam.tile !== sceneTile && stretchScene()) return;
+    stretched = false;
     // Immer die nächstgrößere Stufe: verkleinern bleibt scharf, vergrößern nicht.
     const wanted = Math.min(4, 2 ** (Math.ceil(Math.log2(cam.tile * ratio / 100) * 2) / 2));
     if (wanted !== cacheScale) {
       cacheScale = wanted;
       cache.clear();
     }
-
-    const index = createIndex(city);
-    const half = cam.tile / 2;
-    const id = (x, y) => (inside(x, y) ? TERRAIN[terrain[y * size + x]].id : null);
-    const isRoad = (x, y) => inside(x, y) && index[y * size + x]?.type === 'road';
-    const seen = (x, y, span = 1, margin = 0) => {
-      const [px, py] = screen(x, y);
-      return px + span * half > -20 - margin && px - span * half < width + 20 + margin
-        && py + span * half > -10 - margin && py - TOP / 100 * cam.tile < height + 10 + margin;
-    };
-    const variantAt = (x, y) => Math.floor(art.noise(x, y) * 4);
-
-    // 1. Boden und Straßen: flach, daher als Ebene mit Rand gezeichnet. Beim
-    // Verschieben wird sie nur versetzt und erst neu gemalt, wenn der Rand endet.
     const edge = Math.round(MARGIN * ratio);
-    const key = [canvas.width, canvas.height, cam.tile, city.levelId, city.nextId,
-      city.buildings.length, terrain].join();
-    let shiftX = Math.round((originX() - floorOrigin[0]) * ratio);
-    let shiftY = Math.round((originY() - floorOrigin[1]) * ratio);
-    if (key !== floorKey || Math.abs(shiftX) > edge || Math.abs(shiftY) > edge) {
-      floorKey = key;
-      floorOrigin = [originX(), originY()];
+    let shiftX = Math.round((originX() - sceneOrigin[0]) * ratio);
+    let shiftY = Math.round((originY() - sceneOrigin[1]) * ratio);
+    let repainted = true;
+    if (changed === null || size !== sceneKey || cam.tile !== sceneTile || changed.length > MAX_PATCHES
+      || Math.abs(shiftX) > edge || Math.abs(shiftY) > edge) {
+      sceneKey = size;
+      sceneTile = cam.tile;
+      sceneOrigin = [originX(), originY()];
       shiftX = 0;
       shiftY = 0;
       const w = canvas.width + edge * 2;
       const h = canvas.height + edge * 2;
-      if (floor.width !== w || floor.height !== h) {
-        floor.width = w;
-        floor.height = h;
+      if (scene.width !== w || scene.height !== h) {
+        scene.width = w;
+        scene.height = h;
       }
-      const g2 = floor.getContext('2d');
-      g2.setTransform(1, 0, 0, 1, 0, 0);
-      g2.fillStyle = '#33402a';
-      g2.fillRect(0, 0, w, h);
-      g2.translate(edge, edge);
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          if (!seen(x, y, 1, MARGIN)) continue;
-          const kind = id(x, y);
-          const variant = variantAt(x, y);
-          let shore = 0;
-          if (kind === 'water') {
-            [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(([dx, dy], i) => {
-              const other = id(x + dx, y + dy);
-              if (other !== null && other !== 'water') shore |= 1 << i;
-            });
-          }
-          stamp(sprite(`g${kind}${variant}.${shore}`, 1, (g) => art.ground(g, kind, variant, shore), false, FLOOR_TOP),
-            x, y, 1, 0.7, g2);
-          if (isRoad(x, y)) {
-            const links = (isRoad(x, y - 1) ? 1 : 0) | (isRoad(x + 1, y) ? 2 : 0)
-              | (isRoad(x, y + 1) ? 4 : 0) | (isRoad(x - 1, y) ? 8 : 0);
-            stamp(sprite(`road${links}`, 1, (g) => art.road(g, links), false, FLOOR_TOP), x, y, 1, 0, g2);
-          }
-        }
+      paintScene();
+    } else {
+      const regions = changed.map(regionOf).filter(([x0, y0, x1, y1]) => x1 > x0 && y1 > y0);
+      for (const region of regions) paintScene(region);
+      repainted = regions.length > 0;
+    }
+    const next = `${shiftX},${shiftY}`;
+    if (!repainted && next === baseKey) return;
+    baseKey = next;
+    base.drawImage(scene, shiftX - edge, shiftY - edge);
+  }
+
+  // --- Bewegtes -------------------------------------------------------------------
+
+  /**
+   * Zeichnet etwas Bewegtes und schneidet aus, was davor steht. box in Einheiten um den
+   * Bezugspunkt px,py (Gerätepixel); x,y: Feld, um das herum Davorstehendes gesucht wird.
+   */
+  function drawMover({ px, py, scale, box, x, y, depth, paint }) {
+    const x0 = Math.floor(px + box[0] * scale) - 1;
+    const y0 = Math.floor(py + box[1] * scale) - 1;
+    const x1 = Math.ceil(px + box[2] * scale) + 1;
+    const y1 = Math.ceil(py + box[3] * scale) + 1;
+    if (x1 <= 0 || y1 <= 0 || x0 >= moving.width || y0 >= moving.height) return;
+    drawn.push([x0, y0, x1 - x0, y1 - y0]);
+
+    const k = cam.tile / 100 * ratio;
+    const front = new Set();
+    for (let cy = y - 1; cy <= y + 4; cy++) {
+      for (let cx = x - 1; cx <= x + 4; cx++) {
+        const t = inside(cx, cy) ? thingAt[cy * mapSize + cx] : null;
+        if (t && t.depth > depth) front.add(t);
       }
     }
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(floor, shiftX - edge, shiftY - edge);
+    const covers = [];
+    for (const t of front) {
+      const [tx, ty] = screen(t.x, t.y).map((v) => v * ratio);
+      const reach = (t.span * 50 + PAD) * k;
+      if (tx + reach > x0 && tx - reach < x1 && ty + reach > y0 && ty - TOP * k < y1) covers.push([t, tx, ty]);
+    }
+    if (covers.length) {
+      m.save();
+      m.beginPath();
+      m.rect(x0, y0, x1 - x0, y1 - y0);
+      m.clip();
+    }
+    m.setTransform(scale, 0, 0, scale, px, py);
+    paint(m);
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    if (covers.length) {
+      // Ausstanzen statt darüberzeichnen: Die Karte darunter bleibt unberührt. Was schon
+      // im Kästchen steht, liegt noch weiter hinten und ist ebenso verdeckt.
+      m.globalCompositeOperation = 'destination-out';
+      for (const [t, tx, ty] of covers) stamp(m, sprite(t.key, t.span, t.paint, true), tx, ty, t.span);
+      m.restore();
+    }
+  }
 
-    const things = [];                  // alles mit Höhe: nach Tiefe sortiert
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const kind = id(x, y);
-        if ((kind !== 'trees' && kind !== 'rock') || index[y * size + x] || !seen(x, y)) continue;
-        const variant = variantAt(x, y);
-        things.push({
-          depth: x + y + 1,
-          paint: () => stamp(sprite(`${kind}${variant}`, 1, (g) => {
-            if (kind === 'rock') art.rock(g, variant + 2);
-            else {
-              art.tree(g, 0.3, 0.3, variant % 3, 1);
-              art.tree(g, 0.72, 0.4, (variant + 1) % 3, 0.9);
-              art.tree(g, 0.45, 0.76, variant % 2 ? 0 : 2, 1.05);
-            }
-          }, true), x, y, 1),
+  function drawMoving() {
+    for (const [x, y, w, h] of drawn) m.clearRect(x, y, w, h);
+    drawn = [];
+    const k = cam.tile / 100 * ratio;
+    const movers = [];
+    if (cam.tile >= LIVELY_TILE) {
+      for (const { type, x, y, depth, seed } of effects) {
+        const [px, py] = screen(x, y);
+        movers.push({
+          px: px * ratio, py: py * ratio, scale: k, box: art.LIVELY[type], x: Math.floor(x), y: Math.floor(y), depth,
+          paint: (g) => art.lively(g, type, time + seed),
         });
       }
     }
+    for (const w of crowd.list) {
+      // Auf der Straße rechts gehen, damit Gegenverkehr aneinander vorbeikommt.
+      const onField = w.kind === 'farmer';
+      const x = w.x + (onField ? 0 : 0.5 - w.dy * 0.17);
+      const y = w.y + (onField ? 0 : 0.5 + w.dx * 0.17);
+      const [px, py] = screen(x, y);
+      movers.push({
+        px: px * ratio, py: py * ratio, scale: k * 1.15, box: FIGURE_BOX, x: Math.floor(x), y: Math.floor(y),
+        // Auf einem Feld eines großen Gebäudes (Acker) vor diesem zeichnen.
+        depth: onField ? Math.floor(w.x) + Math.floor(w.y) + 2.5 : x + y,
+        paint: (g) => art.figure(g, w, w.dx - w.dy >= 0 ? 1 : -1),
+      });
+    }
+    movers.sort((a, b) => a.depth - b.depth);
+    for (const mover of movers) drawMover(mover);
+  }
+
+  // --- Zeichen und Markierungen -------------------------------------------------------
+
+  const heightOf = (b) => (b.type === 'house' ? HEIGHT.house[b.level] : HEIGHT[b.type]);
+
+  function drawMarks({ selected, ghost, coverage }) {
+    const key = [infoCount, cam.x, cam.y, cam.tile, selected && [selected.id, selected.x, selected.y],
+      ghost && Object.values(ghost), coverage && Object.values(coverage)].join('|');
+    if (key === marksKey) return;
+    marksKey = key;
+    top.setTransform(1, 0, 0, 1, 0, 0);
+    top.clearRect(0, 0, marks.width, marks.height);
 
     if (coverage) {
       const x0 = Math.max(0, coverage.x0);
       const y0 = Math.max(0, coverage.y0);
-      place(x0, y0);
-      diamond(Math.min(size - 1, coverage.x1) + 1 - x0, Math.min(size - 1, coverage.y1) + 1 - y0,
-        'rgba(255,236,150,.25)', '#ffe896', 4);
-      c.setTransform(1, 0, 0, 1, 0, 0);
+      place(top, x0, y0);
+      diamond(top, Math.min(mapSize - 1, coverage.x1) + 1 - x0, Math.min(mapSize - 1, coverage.y1) + 1 - y0,
+        'rgba(255,236,150,.2)', '#ffe896', 4);
     }
-
-    // 2. Gebäude und Figuren von hinten nach vorn.
-    const badges = [];
-    for (const b of city.buildings) {
-      if (b.type === 'road' || !BUILDINGS[b.type]) continue;
-      const span = BUILDINGS[b.type].size;
-      if (!seen(b.x, b.y, span)) continue;
-      const { key, opts } = look(b);
-      things.push({
-        depth: b.x + b.y + span,
-        box: [b.x, b.y, span],
-        paint: () => {
-          stamp(sprite(key, span, (g) => art.building(g, b.type, opts), true), b.x, b.y, span);
-          if (LIVELY.has(b.type) && cam.tile >= 40 && info?.buildings.get(b.id)?.active) {
-            place(b.x, b.y);
-            art.lively(c, b.type, time + b.id);
-            c.setTransform(1, 0, 0, 1, 0, 0);
-          }
-        },
-      });
-      const kind = info ? badgeFor(b, info.buildings.get(b.id)) : null;
-      if (kind) badges.push([kind, b, span]);
-    }
-    const k = cam.tile / 100 * ratio;
-    for (const w of crowd.list) {
-      // Auf der Straße rechts gehen, damit Gegenverkehr aneinander vorbeikommt.
-      const off = w.kind === 'farmer' ? 0 : 0.17;
-      const x = w.x + 0.5 - w.dy * off + (w.kind === 'farmer' ? -0.5 : 0);
-      const y = w.y + 0.5 + w.dx * off + (w.kind === 'farmer' ? -0.5 : 0);
-      if (!seen(x - 0.5, y - 0.5)) continue;
-      // Auf einem Feld eines großen Gebäudes (Acker) vor diesem zeichnen.
-      const depth = w.kind === 'farmer' ? Math.floor(w.x) + Math.floor(w.y) + 2.5 : x + y;
-      things.push({
-        depth,
-        paint: () => {
-          const [px, py] = screen(x, y);
-          c.setTransform(k * 1.15, 0, 0, k * 1.15, px * ratio, py * ratio);
-          art.figure(c, w, w.dx - w.dy >= 0 ? 1 : -1);
-          c.setTransform(1, 0, 0, 1, 0, 0);
-        },
-      });
-    }
-    // Figuren neben einem Gebäude: dahinter, wenn sie oberhalb oder links liegen.
-    things.sort((a, b) => a.depth - b.depth);
-    for (const thing of things) thing.paint();
-
     if (selected && BUILDINGS[selected.type]) {
       const span = BUILDINGS[selected.type].size;
-      place(selected.x, selected.y);
-      diamond(span, span, null, '#fff3b0', 5);
+      place(top, selected.x, selected.y);
+      diamond(top, span, span, null, '#fff3b0', 5);
     }
     if (ghost && BUILDINGS[ghost.type]) {
       const span = BUILDINGS[ghost.type].size;
-      place(ghost.x, ghost.y);
-      diamond(span, span, ghost.ok ? 'rgba(130,235,115,.45)' : 'rgba(235,60,40,.55)');
-      c.setTransform(1, 0, 0, 1, 0, 0);
+      place(top, ghost.x, ghost.y);
+      diamond(top, span, span, ghost.ok ? 'rgba(130,235,115,.45)' : 'rgba(235,60,40,.55)');
+      top.setTransform(1, 0, 0, 1, 0, 0);
       const opts = ghost.type === 'house' ? { empty: true } : { links: 0 };
-      c.globalAlpha = 0.7;
-      stamp(sprite(`ghost${ghost.type}`, span, (g) => art.building(g, ghost.type, opts)), ghost.x, ghost.y, span);
-      c.globalAlpha = 1;
-      place(ghost.x, ghost.y);
-      diamond(span, span, null, ghost.ok ? '#d6ffc4' : '#ff9a80', 4);
+      top.globalAlpha = 0.7;
+      const [px, py] = screen(ghost.x, ghost.y);
+      stamp(top, sprite(`ghost${ghost.type}`, span, (g) => art.building(g, ghost.type, opts)), px * ratio, py * ratio, span);
+      top.globalAlpha = 1;
+      place(top, ghost.x, ghost.y);
+      diamond(top, span, span, null, ghost.ok ? '#d6ffc4' : '#ff9a80', 4);
     }
-    // Warnzeichen zuletzt, damit nichts sie verdeckt.
-    if (cam.tile >= 40) {
-      for (const [kind, b, span] of badges) {
-        const h = b.type === 'house' ? HEIGHT.house[b.level] : HEIGHT[b.type];
-        const [px, py] = screen(b.x + span / 2, b.y + span / 2);
-        const scale = Math.max(0.65, Math.min(1, cam.tile / 80)) * ratio;
-        c.setTransform(scale, 0, 0, scale, px * ratio, (py - h * cam.tile / 2 - 8) * ratio);
-        badge(c, kind);
-      }
+
+    const position = ({ building: b }) => {
+      const span = BUILDINGS[b.type].size;
+      const [px, py] = screen(b.x + span / 2, b.y + span / 2);
+      return [px, py - heightOf(b) * cam.tile / 2 - 4];
+    };
+    const far = cam.tile < BUNDLE_TILE;
+    const list = bundle(far ? signs.filter((s) => !s.wish) : signs, position, far ? BUNDLE_DISTANCE : cam.tile * 0.8, far);
+    const scale = Math.max(0.8, Math.min(1.1, cam.tile / 88)) * ratio;
+    for (const sign of list) {
+      if (sign.x < -30 || sign.x > width + 30 || sign.y < -10 || sign.y > height + 50) continue;
+      top.setTransform(scale, 0, 0, scale, sign.x * ratio, sign.y * ratio);
+      drawSign(top, sign);
     }
-    c.setTransform(1, 0, 0, 1, 0, 0);
+    top.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function draw(city, { info = null, selected = null, ghost = null, coverage = null } = {}) {
+    let changed = [];
+    if (city !== shown || info === null || info !== known) {
+      mapSize = city.map.size;
+      changed = survey(city, info);
+      if (city !== shown) changed = null;
+      shown = city;
+      known = info;
+      infoCount += 1;
+    }
+    crowd.sync(city, info);
+    drawScene(changed);
+    drawMoving();
+    drawMarks({ selected, ghost, coverage });
   }
 
   function cellAt(clientX, clientY) {
@@ -438,12 +610,15 @@ export function createRenderer(canvas) {
     setCity,
     draw,
     tick(dt) {
-      if (!shown || !(dt > 0)) return false;
+      if (!shown) return false;
+      // Nach dem Zoomen einmal scharf neu malen, auch bei Pause.
+      const sharpen = stretched && performance.now() - zoomedAt >= ZOOM_REST;
+      if (!(dt > 0)) return sharpen;
       crowd.step(dt);
       time += Math.min(dt, 0.25);
       // Ohne Figuren gelegentlich neu zeichnen (Felder wachsen), sonst ruhen.
       clock += dt;
-      if (crowd.list.length === 0 && clock < 0.5) return false;
+      if (crowd.list.length + effects.length === 0 && clock < 0.5) return sharpen;
       clock = 0;
       return true;
     },
@@ -478,6 +653,7 @@ export function createRenderer(canvas) {
       clampCamera();
     },
     zoomAt(factor, clientX, clientY) {
+      zoomedAt = performance.now();
       const [px, py] = local(clientX, clientY);
       const before = toMap(px, py);
       cam.tile = Math.min(MAX_TILE, Math.max(MIN_TILE, cam.tile * factor));
