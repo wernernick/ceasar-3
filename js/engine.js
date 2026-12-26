@@ -8,16 +8,23 @@
 //   createIndex(city)                    Feld -> Gebäude, statt buildingAt() je Feld
 //
 // Regeln
-// - Gerechnet wird am Monatsende: Verbrauch, Steuern und Unterhalt, Häuser,
-//   dann Produktion. analyze() zeigt genau das, was der nächste Monat verwendet.
+// - Gerechnet wird am Monatsende: Verbrauch, Steuern und Unterhalt, Handel,
+//   Häuser, Produktion, dann Ereignisse. analyze() zeigt genau das, was der nächste
+//   Monat verwendet.
 // - Anschluss = eine Straße grenzt an eine Kante des Gebäudes. Zusammenhängende
 //   Straßen bilden ein Netz; Dienste mit Straßenpflicht erreichen nur Häuser am
 //   selben Netz. Betriebe brauchen ein bewohntes Haus am selben Netz.
 // - Umkreis: Felder in jede Richtung ab dem Rand des Gebäudes (Quadrat).
 // - Arbeiter und Lager gelten für die ganze Stadt.
+// - city.settings (Regler) gelten sofort, auch mitten im Spiel.
+// - Der Zufall der Ereignisse hängt nur von city.seed und dem Monat ab: Speichern und
+//   Laden ändert den Verlauf nicht.
 // - Das Gelände spielt hier keine Rolle; es wird nur beim Bauen geprüft.
 
-import { ECONOMY, TIME, BUILDINGS, HOUSE_LEVELS, GOODS, PRODUCTION, RULES } from './config.js';
+import {
+  ECONOMY, TIME, BUILDINGS, HOUSE_LEVELS, GOODS, PRODUCTION, RULES,
+  TRADE, SETTINGS, EVENTS, EVENT_PACE,
+} from './config.js';
 
 /** Längste angerechnete Pause je Aufruf in Sekunden (Tab-Wechsel, Ruckler). */
 export const MAX_FRAME_DT = 1;
@@ -29,6 +36,7 @@ const TOP_LEVEL = HOUSE_LEVELS.length - 1;
 const isKnown = (b) => Object.hasOwn(BUILDINGS, b?.type ?? '');
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const ruleOf = (city, id) => city.settings?.[id] ?? SETTINGS[id].default;
 const clampMoney = (v) => clamp(finite(v), -ECONOMY.maxValue, ECONOMY.maxValue);
 
 // ---------------------------------------------------------------------------
@@ -113,6 +121,54 @@ const wantsOf = (house) => HOUSE_LEVELS[Math.min(TOP_LEVEL, house.level + 1)].ne
 
 const residentsOf = (house) => Math.max(0, Math.floor(finite(house.residents)));
 
+/** Laufende Ereignisse. Ohne sein Gebäude (Abriss, undo) gilt ein Ereignis als beendet. */
+function activeEvents(city) {
+  return (city.events ?? []).filter((e) => {
+    if (!Object.hasOwn(EVENTS, e.type) || e.until <= city.month) return false;
+    const { targets } = EVENTS[e.type];
+    return !targets || city.buildings.some((b) => b.id === e.target && targets.includes(b.type));
+  });
+}
+
+/** Gemeinsamer Faktor aller laufenden Ereignisse, z. B. für 'farm' oder 'taxes'. */
+const effectOf = (events, key) =>
+  events.reduce((factor, e) => factor * (EVENTS[e.type].effect[key] ?? 1), 1);
+
+/**
+ * Handel des nächsten Monats, nach Verbrauch, Steuern und Unterhalt. Ganze Einheiten;
+ * verkauft wird zuerst, gekauft nur, solange die Kasse nicht ins Minus gerät.
+ * amounts: je Ware > 0 gekauft, < 0 verkauft.
+ */
+function planTrade(city, { harbours, consumption, granaries, grainCapacity, balance, sellFactor }) {
+  const trade = { harbours, income: 0, cost: 0, amounts: {} };
+  const limit = harbours * TRADE.amount;
+  const goods = Object.keys(GOODS);
+  const left = (good) => stockOf(city, good) - (consumption[good] ?? 0);
+  for (const good of goods) {
+    trade.amounts[good] = 0;
+    if (city.trade?.[good] !== 'sell') continue;
+    // Auch stillstehende Speicher zählen zur Reserve, sonst räumt ein Brand das Lager leer.
+    const reserve = TRADE.reserve * capacityOf(good, granaries * RULES.granaryCapacity);
+    const amount = Math.floor(clamp(left(good) - reserve, 0, limit) + EPS);
+    if (amount === 0) continue;
+    trade.amounts[good] = -amount;
+    trade.income += Math.floor(amount * TRADE.prices[good].sell * sellFactor + EPS);
+  }
+  let budget = Math.max(0, Math.floor(balance + trade.income));
+  for (const good of goods) {
+    if (city.trade?.[good] !== 'buy') continue;
+    const { buy } = TRADE.prices[good];
+    const wanted = TRADE.reserve * capacityOf(good, grainCapacity) - left(good);
+    const amount = Math.floor(clamp(Math.min(wanted, budget / buy), 0, limit) + EPS);
+    if (amount === 0) continue;
+    const cost = Math.ceil(amount * buy - EPS);
+    trade.amounts[good] = amount;
+    trade.cost += cost;
+    budget -= cost;
+  }
+  return trade;
+}
+
 /**
  * Wertet die Stadt aus, ohne sie zu ändern.
  * {
@@ -121,9 +177,12 @@ const residentsOf = (house) => Math.max(0, Math.floor(finite(house.residents)));
  *   grainCapacity,
  *   consumption: { grain, pottery },   // im nächsten Monat
  *   taxes, upkeep,                     // im nächsten Monat
+ *   trade: { harbours, income, cost, amounts },  // im nächsten Monat, siehe planTrade()
+ *   events: [{ type, until, target }], // laufende Ereignisse, nur gültige
+ *   farmFactor,                        // Ernte durch Ereignisse, 1 = normal
  *   buildings: Map id -> { connected, staff, efficiency, active, problem, supplies, taxed }
  * }
- * problem: null | 'road' (kein Straßenanschluss) | 'residents' (kein bewohntes Haus am
+ * problem: null | 'event' (durch ein Ereignis lahmgelegt) | 'road' (kein Straßenanschluss) | 'residents' (kein bewohntes Haus am
  *   Straßennetz) | 'workers' (zu wenig Arbeiter) | 'input' (Material fehlt) | 'full' (Lager voll
  *   bzw. kein besetzter Speicher). supplies: Set der Versorgungen, nur bei Häusern.
  */
@@ -132,6 +191,8 @@ export function analyze(city) {
   const networks = findNetworks(createIndex(city), size);
   const list = city.buildings.filter((b) => isKnown(b) && b.type !== 'road');
   const houses = list.filter((b) => b.type === 'house');
+  const events = activeEvents(city);
+  const hit = new Set(events.map((e) => e.target).filter((id) => id !== null));
   const info = new Map();
   const reach = new Map();
   const inhabited = new Set();
@@ -153,7 +214,7 @@ export function analyze(city) {
   }
 
   // Arbeiter nach Rangfolge verteilen, innerhalb eines Typs in Baureihenfolge.
-  const workforce = Math.floor(population * RULES.workforceShare);
+  const workforce = Math.floor(population * RULES.workforceShare * effectOf(events, 'workforce') + EPS);
   const rank = (b) => (RULES.workPriority.includes(b.type)
     ? RULES.workPriority.indexOf(b.type) : RULES.workPriority.length);
   let free = workforce;
@@ -162,6 +223,10 @@ export function analyze(city) {
     const { workers } = BUILDINGS[b.type];
     const entry = info.get(b.id);
     jobs += workers;
+    if (hit.has(b.id)) {
+      entry.problem = 'event';
+      continue;
+    }
     if (!entry.connected) continue;
     if (workers > 0 && !sharesNetwork(reach.get(b.id), inhabited)) {
       entry.problem = 'residents';
@@ -176,8 +241,8 @@ export function analyze(city) {
     if (!entry.active) entry.problem = 'workers';
   }
 
-  const grainCapacity = RULES.granaryCapacity
-    * list.filter((b) => b.type === 'granary' && info.get(b.id).active).length;
+  const countActive = (type) => list.filter((b) => b.type === type && info.get(b.id).active).length;
+  const grainCapacity = RULES.granaryCapacity * countActive('granary');
   for (const b of list) {
     const entry = info.get(b.id);
     const recipe = PRODUCTION[b.type];
@@ -204,26 +269,38 @@ export function analyze(city) {
 
   // Vorräte reichen in Baureihenfolge der Häuser, damit nicht alle gleichzeitig hungern.
   const consumption = { grain: 0, pottery: 0 };
+  const appetite = ruleOf(city, 'appetite');
   const hand = (house, need, good, perResident) => {
     if (!markets.has(house.id) || !wantsOf(house).includes(need)) return;
-    const amount = residentsOf(house) * perResident;
+    const amount = residentsOf(house) * perResident * appetite;
     const left = stockOf(city, good) - consumption[good];
     if (left <= 0 || amount > left + EPS) return;
     consumption[good] += amount;
     info.get(house.id).supplies.add(need);
   };
-  let taxes = 0;
+  let income = 0;
   for (const house of houses) {
     hand(house, 'food', 'grain', RULES.grainPerResident);
     hand(house, 'goods', 'pottery', RULES.potteryPerResident);
-    if (info.get(house.id).taxed) taxes += residentsOf(house) * HOUSE_LEVELS[house.level].tax;
+    if (info.get(house.id).taxed) income += residentsOf(house) * HOUSE_LEVELS[house.level].tax;
   }
+
+  const taxes = Math.round(income * ruleOf(city, 'taxes') * effectOf(events, 'taxes'));
+  const upkeep = Math.round(ruleOf(city, 'upkeep')
+    * city.buildings.reduce((sum, b) => sum + (isKnown(b) ? BUILDINGS[b.type].upkeep : 0), 0));
+  const trade = planTrade(city, {
+    harbours: countActive('harbour'),
+    granaries: list.filter((b) => b.type === 'granary').length,
+    consumption, grainCapacity,
+    balance: finite(city.money) + taxes - upkeep,
+    sellFactor: effectOf(events, 'trade'),
+  });
 
   return {
     population, workforce, jobs, employed: workforce - free,
     houses: perLevel, grainCapacity, consumption,
-    taxes: Math.round(taxes),
-    upkeep: city.buildings.reduce((sum, b) => sum + (isKnown(b) ? BUILDINGS[b.type].upkeep : 0), 0),
+    taxes, upkeep, trade, events,
+    farmFactor: effectOf(events, 'farm'),
     buildings: info,
   };
 }
@@ -251,7 +328,7 @@ export function houseStatus(info, house) {
 // Monatsschritt
 
 /** house.progress zählt bei Häusern die Monate mit Mangel. */
-function updateHouse(house, entry, report) {
+function updateHouse(city, house, entry, report) {
   const has = (need) => entry.supplies.has(need);
   const { needs, capacity } = HOUSE_LEVELS[house.level];
   const residents = residentsOf(house);
@@ -259,7 +336,7 @@ function updateHouse(house, entry, report) {
   const lacking = house.level > 0 && !content;
   house.progress = lacking ? Math.max(0, finite(house.progress)) + 1 : 0;
 
-  if (house.progress > RULES.graceMonths) {
+  if (house.progress > ruleOf(city, 'patience')) {
     house.level -= 1;
     house.progress = 0;
     report.downgraded.push(house.id);
@@ -268,33 +345,114 @@ function updateHouse(house, entry, report) {
     report.upgraded.push(house.id);
   }
 
-  const moved = entry.connected ? residents + RULES.settlersPerMonth : residents - RULES.leaversPerMonth;
+  const moved = entry.connected ? residents + ruleOf(city, 'growth') : residents - RULES.leaversPerMonth;
   house.residents = clamp(moved, 0, HOUSE_LEVELS[house.level].capacity);
 }
 
-function produce(city, b, entry, grainCapacity, report) {
+function produce(city, b, info, report) {
+  const entry = info.buildings.get(b.id);
   const recipe = PRODUCTION[b.type];
   if (!entry.active) return;
   const progress = clamp(finite(b.progress), 0, 1) + entry.efficiency / recipe.months;
   b.progress = Math.min(1, progress);
   if (progress < 1 - EPS) return;
 
-  const room = capacityOf(recipe.output, grainCapacity) - stockOf(city, recipe.output);
+  const room = capacityOf(recipe.output, info.grainCapacity) - stockOf(city, recipe.output);
   if (room <= 0) return;                       // wartet fertig auf Lagerplatz
   if (recipe.input) {
     if (stockOf(city, recipe.input) < recipe.inputAmount) return;
     city.stock[recipe.input] = stockOf(city, recipe.input) - recipe.inputAmount;
   }
-  const amount = Math.min(room, recipe.amount);
+  const amount = Math.min(room, recipe.amount * (b.type === 'farm' ? info.farmFactor : 1));
   city.stock[recipe.output] = stockOf(city, recipe.output) + amount;
   report.produced[recipe.output] += amount;
   b.progress = clamp(progress - 1, 0, 1);
 }
 
+/** Zufallszahl in [0, 1), allein aus Startwert, Monat und Zweck. */
+function randomAt(city, purpose) {
+  let h = (finite(city.seed) >>> 0) ^ Math.imul(city.month + 1, 0x9E3779B1) ^ Math.imul(purpose, 0x85EBCA6B);
+  h = Math.imul(h ^ (h >>> 16), 0x85EBCA6B);
+  h = Math.imul(h ^ (h >>> 13), 0xC2B2AE35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const RANDOM = Object.freeze({ pause: 1, type: 2, target: 3 });
+const pick = (list, random) => list[Math.floor(random * list.length)];
+
+/** Erreicht ein tätiger Dienst dieser Art das Gebäude (ohne Gebäude: gibt es ihn überhaupt)? */
+function isGuarded(city, info, service, building = null) {
+  return city.buildings.some((b) => {
+    if (!isKnown(b) || BUILDINGS[b.type].service !== service) return false;
+    if (!info.buildings.get(b.id)?.active) return false;
+    return !building || overlaps(coverageRect(b.type, b.x, b.y), building);
+  });
+}
+
+/** Ereignisse, die jetzt eintreten könnten: [{ type, victims }], victims nur bei Gebäudeschäden. */
+function possibleEvents(city, info) {
+  if (info.population === 0) return [];
+  const running = city.events.map((e) => EVENTS[e.type]);
+  const hasActive = (type) => city.buildings.some((b) => b.type === type && info.buildings.get(b.id).active);
+  const list = [];
+  for (const [type, def] of Object.entries(EVENTS)) {
+    // Zwei Ereignisse mit derselben Wirkung (Dürre und reiche Ernte) höben sich auf.
+    const clash = running.some((other) => other === def
+      || Object.keys(def.effect).some((key) => Object.hasOwn(other.effect, key)));
+    if (clash || (def.requires && !hasActive(def.requires))) continue;
+    if (def.effect.farm && !hasActive('farm')) continue;
+    if (def.targets) {
+      const victims = city.buildings.filter((b) => def.targets.includes(b.type)
+        && !(def.guard && isGuarded(city, info, def.guard, b)));
+      if (victims.length) list.push({ type, victims });
+    } else if (!def.guard || !isGuarded(city, info, def.guard)) {
+      list.push({ type, victims: null });
+    }
+  }
+  return list;
+}
+
+/** Beendet abgelaufene Ereignisse und löst fällige neue aus. city.month ist schon weitergezählt. */
+function updateEvents(city, info, report) {
+  const running = activeEvents(city);
+  for (const e of city.events ?? []) {
+    if (!running.includes(e)) report.ended.push({ type: e.type, target: e.target });
+  }
+  city.events = running;
+
+  const pace = EVENT_PACE[ruleOf(city, 'events')];
+  if (!pace) {
+    city.nextEvent = 0;                        // wird beim Einschalten neu ausgelost
+    return;
+  }
+  const [min, max] = pace;
+  const schedule = () => {
+    city.nextEvent = city.month + min + Math.floor(randomAt(city, RANDOM.pause) * (max - min + 1));
+  };
+  // Noch offen, oder der Regler wurde auf häufigere Ereignisse gestellt.
+  if (!(city.nextEvent > 0) || city.nextEvent > city.month + max) {
+    schedule();
+    return;
+  }
+  if (city.nextEvent > city.month) return;
+  schedule();
+  const event = pick(possibleEvents(city, info), randomAt(city, RANDOM.type));
+  if (!event) return;
+
+  const { months, effect } = EVENTS[event.type];
+  const target = event.victims ? pick(event.victims, randomAt(city, RANDOM.target)).id : null;
+  const money = Math.round((effect.gift ?? 0) * info.population);
+  city.money = clampMoney(city.money + money);
+  if (months > 0) city.events.push({ type: event.type, until: city.month + months, target });
+  report.started.push({ type: event.type, target, money });
+}
+
 /**
  * Rechnet genau einen Monat. Rückgabe:
  * { month, taxes, upkeep, consumed: {grain, pottery}, produced: {Ware: Menge},
- *   upgraded: [id], downgraded: [id] }
+ *   trade: wie in analyze(), upgraded: [id], downgraded: [id],
+ *   started: [{ type, target, money }], ended: [{ type, target }] }
+ * started/ended sind Ereignisse; money ist ein einmaliges Geschenk (sonst 0),
+ * target die id des getroffenen Gebäudes oder null.
  */
 export function stepMonth(city) {
   const info = analyze(city);
@@ -304,20 +462,28 @@ export function stepMonth(city) {
     upkeep: info.upkeep,
     consumed: info.consumption,
     produced: Object.fromEntries(Object.keys(GOODS).map((good) => [good, 0])),
+    trade: info.trade,
     upgraded: [],
     downgraded: [],
+    started: [],
+    ended: [],
   };
   for (const [good, amount] of Object.entries(info.consumption)) {
     city.stock[good] = Math.max(0, stockOf(city, good) - amount);
   }
-  city.money = clampMoney(finite(city.money) + info.taxes - info.upkeep);
+  for (const [good, amount] of Object.entries(info.trade.amounts)) {
+    city.stock[good] = Math.max(0, stockOf(city, good) + amount);
+  }
+  city.money = clampMoney(finite(city.money) + info.taxes - info.upkeep
+    + info.trade.income - info.trade.cost);
   for (const b of city.buildings) {
-    if (b.type === 'house') updateHouse(b, info.buildings.get(b.id), report);
+    if (b.type === 'house') updateHouse(city, b, info.buildings.get(b.id), report);
     else if (Object.hasOwn(PRODUCTION, b.type)) {
-      produce(city, b, info.buildings.get(b.id), info.grainCapacity, report);
+      produce(city, b, info, report);
     }
   }
   city.month += 1;
+  updateEvents(city, info, report);
   return report;
 }
 

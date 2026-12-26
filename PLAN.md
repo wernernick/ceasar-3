@@ -106,6 +106,16 @@ Fertig, Stand 2 des Speicherformats. Neu, Einzelheiten stehen in den Dateien:
   getroffenes Gebäude steht still (`problem: 'event'`); gibt es das Ziel
   nicht mehr (Abriss oder `undo()`), endet das Ereignis.
 
+Fertig. Für die nächsten Pakete:
+- `analyze()` liefert zusätzlich `trade` (Handel des nächsten Monats), `events` (laufende
+  Ereignisse, daraus anzeigen statt aus `city.events`) und `farmFactor`.
+- Monatsberichte melden `trade`, `started` und `ended`; `advance()` gibt sie zurück.
+- `RULES.graceMonths` und `RULES.settlersPerMonth` sind entfallen, es gelten die Standards
+  von `patience` und `growth` in `SETTINGS`.
+- Verkauft wird bis auf die halbe Lagerreserve, stillstehende Speicher zählen dabei mit.
+  Geschenke entstehen am Monatsende und hängen an der Einwohnerzahl.
+- Ereignisse, die nichts bewirken könnten (Dürre ohne Hof, alles geschützt), fallen aus.
+
 ### Paket 3 – Inhalt und Balancing (`levels.js`, neu `advisor.js`, Werte in `config.js`)
 - Mission 1: Ziel so ändern, dass Brunnen nötig sind (z. B. 8 Hütten).
 - Drei bis vier weitere Missionen mit Hafen, Therme und Theater, mit eigener Lage und

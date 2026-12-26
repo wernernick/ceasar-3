@@ -86,9 +86,7 @@ export const PRODUCTION = Object.freeze({
 export const RULES = Object.freeze({
   workforceShare: 0.5,       // Anteil der Einwohner, der arbeitet
   minStaff: 0.5,             // ab diesem Anteil besetzt wirken Dienste und Speicher
-  settlersPerMonth: 1,       // Zuzug je Haus
   leaversPerMonth: 3,        // Wegzug je Haus ohne Straßenanschluss
-  graceMonths: 2,            // so lange hält ein Haus Mangel aus, bevor es absteigt
   grainPerResident: 0.2,     // je Monat, nur Häuser, die Nahrung brauchen
   potteryPerResident: 0.03,  // je Monat, nur Häuser, die Waren brauchen
   granaryCapacity: 200,      // Getreide je besetztem Speicher
@@ -115,7 +113,7 @@ export const TRADE_MODES = Object.freeze(['none', 'buy', 'sell']);
 
 /**
  * Regler je Stadt (city.settings), jederzeit änderbar; nur startMoney wirkt allein
- * beim Start. Die Standardwerte entsprechen genau den Werten in RULES.
+ * beim Start. patience, growth sind absolute Werte, die übrigen Faktoren.
  */
 const setting = (name, description, standard, options) => Object.freeze({
   name, description, default: standard,
